@@ -16,6 +16,12 @@ import {
   toSaoPauloIso,
 } from "./routes-public.mjs";
 import { dispatchWebhookEvent } from "./webhooks.mjs";
+import {
+  appointmentStatusToEvent,
+  proposalStatusToEvent,
+  transition,
+  withImmediateTx,
+} from "./estados.mjs";
 import { touchProblemFromNote } from "./problemas.mjs";
 import { ESPECIALIDADE_PADRAO } from "./especialidades-odonto.mjs";
 import { decryptSecret, encryptSecret } from "./secrets.mjs";
@@ -1346,31 +1352,35 @@ export function createAdminRouter(db) {
         });
       }
 
-      if (!allowOverlap) {
-        const check = findAppointmentConflict(db, clinic.id, professional.id, startsIso, endsIso);
-        if (check.conflict) {
-          return res.status(409).json({
-            error: `Conflito de horario com "${check.conflict.title || check.conflict.patient_name || "outro agendamento"}" (${formatTimeFromIso(check.conflict.starts_at)} - ${formatTimeFromIso(check.conflict.ends_at)}). Use allowOverlap para forcar encaixe.`,
-            code: "SLOT_CONFLICT",
-            conflict: check.conflict,
-          });
-        }
-      }
-
       const nowIso = new Date().toISOString();
       const apptId = makeId("apt");
 
       if (kind === "block") {
         const title = String(body.title || "Bloqueio de agenda").trim().slice(0, 140);
         const notes = String(body.notes || "").trim().slice(0, 500);
-        db.prepare(`
-          INSERT INTO appointments (
-            id, clinic_id, patient_id, professional_id, service_id,
-            kind, title, starts_at, ends_at, duration_min, status,
-            price_cents, deposit_cents, deposit_status, channel, notes,
-            created_at, updated_at
-          ) VALUES (?, ?, NULL, ?, NULL, 'block', ?, ?, ?, ?, 'blocked', 0, 0, 'none', 'admin', ?, ?, ?)
-        `).run(apptId, clinic.id, professional.id, title, startsIso, endsIso, durationMin, notes, nowIso, nowIso);
+        const conflictCheck = withImmediateTx(db, () => {
+          if (!allowOverlap) {
+            const check = findAppointmentConflict(db, clinic.id, professional.id, startsIso, endsIso);
+            if (check.conflict) return check;
+          }
+          db.prepare(`
+            INSERT INTO appointments (
+              id, clinic_id, patient_id, professional_id, service_id,
+              kind, title, starts_at, ends_at, duration_min, status,
+              price_cents, deposit_cents, deposit_status, channel, notes,
+              created_at, updated_at
+            ) VALUES (?, ?, NULL, ?, NULL, 'block', ?, ?, ?, ?, 'blocked', 0, 0, 'none', 'admin', ?, ?, ?)
+          `).run(apptId, clinic.id, professional.id, title, startsIso, endsIso, durationMin, notes, nowIso, nowIso);
+          return null;
+        });
+
+        if (conflictCheck?.conflict) {
+          return res.status(409).json({
+            error: `Conflito de horario com "${conflictCheck.conflict.title || conflictCheck.conflict.patient_name || "outro agendamento"}" (${formatTimeFromIso(conflictCheck.conflict.starts_at)} - ${formatTimeFromIso(conflictCheck.conflict.ends_at)}). Use allowOverlap para forcar encaixe.`,
+            code: "SLOT_CONFLICT",
+            conflict: conflictCheck.conflict,
+          });
+        }
 
         const created = db
           .prepare(`
@@ -1387,12 +1397,11 @@ export function createAdminRouter(db) {
         });
       }
 
-      let patient = null;
       if (body.patientId) {
-        patient = db
-          .prepare("SELECT * FROM patients WHERE id = ? AND clinic_id = ? LIMIT 1")
+        const exists = db
+          .prepare("SELECT id FROM patients WHERE id = ? AND clinic_id = ? LIMIT 1")
           .get(String(body.patientId).trim(), clinic.id);
-        if (!patient) {
+        if (!exists) {
           return res.status(404).json({
             error: "Paciente nao encontrado nesta clinica.",
             code: "PATIENT_NOT_FOUND",
@@ -1401,47 +1410,11 @@ export function createAdminRouter(db) {
       } else {
         const pName = String(body.patientName || "").trim();
         const pPhone = normalizePhoneDigits(body.patientPhone || "");
-        const pEmail = String(body.patientEmail || "").trim().toLowerCase();
         if (pName.length < 2 || pPhone.length < 10) {
           return res.status(400).json({
             error: "Selecione um paciente existente ou informe patientName e patientPhone.",
             code: "MISSING_PATIENT",
           });
-        }
-
-        const existing = db
-          .prepare("SELECT * FROM patients WHERE clinic_id = ? AND phone = ? LIMIT 1")
-          .get(clinic.id, pPhone);
-        if (existing) {
-          patient = existing;
-        } else {
-          const newPatId = makeId("pat");
-          const initialHistory = JSON.stringify([
-            {
-              from: null,
-              stage: "agendado",
-              at: nowIso,
-              note: "Criado via agenda interna",
-              by: req.user?.name || "admin",
-            },
-          ]);
-          db.prepare(`
-            INSERT INTO patients (
-              id, clinic_id, name, phone, email, stage, estimated_value_cents,
-              source, stage_history_json, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, 'agendado', ?, 'recepcao', ?, ?, ?)
-          `).run(
-            newPatId,
-            clinic.id,
-            pName.slice(0, 140),
-            pPhone,
-            pEmail.slice(0, 140),
-            Number(body.priceCents ?? service?.price_cents ?? clinic.avg_ticket_cents ?? 0),
-            initialHistory,
-            nowIso,
-            nowIso,
-          );
-          patient = db.prepare("SELECT * FROM patients WHERE id = ?").get(newPatId);
         }
       }
 
@@ -1456,7 +1429,13 @@ export function createAdminRouter(db) {
       const depositPaid = Boolean(body.depositPaid);
       const depositStatus =
         depositCents <= 0 ? "none" : depositPaid ? "paid" : "pending";
-      const requestedStatus = APPOINTMENT_STATUSES.has(body.status)
+      if (body.status !== undefined && !["scheduled", "confirmed"].includes(body.status)) {
+        return res.status(APPOINTMENT_STATUSES.has(body.status) ? 409 : 400).json({
+          error: "Novo agendamento deve iniciar como agendado ou confirmado.",
+          code: APPOINTMENT_STATUSES.has(body.status) ? "INVALID_INITIAL_STATUS" : "INVALID_STATUS",
+        });
+      }
+      const requestedStatus = body.status && ["scheduled", "confirmed"].includes(body.status)
         ? body.status
         : depositPaid
           ? "confirmed"
@@ -1486,87 +1465,159 @@ export function createAdminRouter(db) {
         pixQrDataUrl = pix.qrDataUrl;
       }
 
-      db.prepare(`
-        INSERT INTO appointments (
-          id, clinic_id, patient_id, professional_id, service_id,
-          kind, title, starts_at, ends_at, duration_min, status,
-          price_cents, deposit_cents, deposit_status, deposit_paid_at,
-          pix_txid, pix_payload, confirm_token, triage_token,
-          confirmed_at, chief_complaint, channel, notes, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `).run(
-        apptId,
-        clinic.id,
-        patient.id,
-        professional.id,
-        service?.id || null,
-        kind,
-        title,
-        startsIso,
-        endsIso,
-        durationMin,
-        requestedStatus,
-        priceCents,
-        depositCents,
-        depositStatus,
-        depositPaid ? nowIso : null,
-        pixTxid,
-        pixPayload,
-        confirmToken,
-        triageToken,
-        requestedStatus === "confirmed" ? nowIso : null,
-        chiefComplaint,
-        channel,
-        notes,
-        nowIso,
-        nowIso,
-      );
+      const txResult = withImmediateTx(db, () => {
+        if (!allowOverlap) {
+          const check = findAppointmentConflict(db, clinic.id, professional.id, startsIso, endsIso);
+          if (check.conflict) {
+            return { conflict: check.conflict };
+          }
+        }
 
-      // Quem paga: o convênio escolhido ou, sem escolha, o convênio padrão do paciente.
-      // A recepção troca em "Pago por".
-      {
-        const day = startsIso.slice(0, 10);
-        const convenioAtivo = (id) => {
-          const c = db.prepare("SELECT id, starts_on, ends_on FROM contracts WHERE id = ? AND clinic_id = ? AND kind = 'convenio' AND status = 'ativo'").get(String(id), clinic.id);
-          return c && !(c.starts_on && day < c.starts_on) && !(c.ends_on && day > c.ends_on) ? c.id : null;
-        };
-        let contractId = null;
-        if (body.contractId) contractId = convenioAtivo(body.contractId);
-        else if (body.contractId === undefined && patient.contract_id) contractId = convenioAtivo(patient.contract_id);
-        if (contractId) db.prepare("UPDATE appointments SET contract_id = ? WHERE id = ?").run(contractId, apptId);
-      }
+        let patient = null;
+        if (body.patientId) {
+          patient = db
+            .prepare("SELECT * FROM patients WHERE id = ? AND clinic_id = ? LIMIT 1")
+            .get(String(body.patientId).trim(), clinic.id);
+          if (!patient) return { patientNotFound: true };
+        } else {
+          const pName = String(body.patientName || "").trim();
+          const pPhone = normalizePhoneDigits(body.patientPhone || "");
+          const pEmail = String(body.patientEmail || "").trim().toLowerCase();
+          const existing = db
+            .prepare("SELECT * FROM patients WHERE clinic_id = ? AND phone = ? LIMIT 1")
+            .get(clinic.id, pPhone);
+          if (existing) {
+            patient = existing;
+          } else {
+            const newPatId = makeId("pat");
+            const initialHistory = JSON.stringify([
+              {
+                from: null,
+                stage: "agendado",
+                at: nowIso,
+                note: "Criado via agenda interna",
+                by: req.user?.name || "admin",
+              },
+            ]);
+            db.prepare(`
+              INSERT INTO patients (
+                id, clinic_id, name, phone, email, stage, estimated_value_cents,
+                source, stage_history_json, created_at, updated_at
+              ) VALUES (?, ?, ?, ?, ?, 'agendado', ?, 'recepcao', ?, ?, ?)
+            `).run(
+              newPatId,
+              clinic.id,
+              pName.slice(0, 140),
+              pPhone,
+              pEmail.slice(0, 140),
+              Number(body.priceCents ?? service?.price_cents ?? clinic.avg_ticket_cents ?? 0),
+              initialHistory,
+              nowIso,
+              nowIso,
+            );
+            patient = db.prepare("SELECT * FROM patients WHERE id = ?").get(newPatId);
+          }
+        }
 
-      if (depositCents > 0) {
         db.prepare(`
-          INSERT INTO transactions (
-            id, clinic_id, patient_id, appointment_id, professional_id,
-            type, category, description, amount_cents, method, status,
-            pix_txid, pix_payload, due_date, paid_at, created_at
-          ) VALUES (?, ?, ?, ?, ?, 'income', 'sinal_pix', ?, ?, 'pix', ?, ?, ?, ?, ?, ?)
+          INSERT INTO appointments (
+            id, clinic_id, patient_id, professional_id, service_id,
+            kind, title, starts_at, ends_at, duration_min, status,
+            price_cents, deposit_cents, deposit_status, deposit_paid_at,
+            pix_txid, pix_payload, confirm_token, triage_token,
+            confirmed_at, chief_complaint, channel, notes, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `).run(
-          makeId("tx"),
+          apptId,
           clinic.id,
           patient.id,
-          apptId,
           professional.id,
-          `Sinal Pix · ${title} · ${patient.name}`,
+          service?.id || null,
+          kind,
+          title,
+          startsIso,
+          endsIso,
+          durationMin,
+          requestedStatus,
+          priceCents,
           depositCents,
-          depositPaid ? "paid" : "pending",
+          depositStatus,
+          depositPaid ? nowIso : null,
           pixTxid,
           pixPayload,
-          formatDateFromIso(startsIso),
-          depositPaid ? nowIso : null,
+          confirmToken,
+          triageToken,
+          requestedStatus === "confirmed" ? nowIso : null,
+          chiefComplaint,
+          channel,
+          notes,
+          nowIso,
           nowIso,
         );
-      }
 
-      promotePatientStage(
-        db,
-        patient.id,
-        requestedStatus === "confirmed" ? "confirmado" : "agendado",
-        `Agendamento criado (${title})`,
-        req.user?.name || "admin",
-      );
+        // Quem paga: o convênio escolhido ou, sem escolha, o convênio padrão do paciente.
+        // A recepção troca em "Pago por".
+        {
+          const day = startsIso.slice(0, 10);
+          const convenioAtivo = (id) => {
+            const c = db.prepare("SELECT id, starts_on, ends_on FROM contracts WHERE id = ? AND clinic_id = ? AND kind = 'convenio' AND status = 'ativo'").get(String(id), clinic.id);
+            return c && !(c.starts_on && day < c.starts_on) && !(c.ends_on && day > c.ends_on) ? c.id : null;
+          };
+          let contractId = null;
+          if (body.contractId) contractId = convenioAtivo(body.contractId);
+          else if (body.contractId === undefined && patient.contract_id) contractId = convenioAtivo(patient.contract_id);
+          if (contractId) db.prepare("UPDATE appointments SET contract_id = ? WHERE id = ?").run(contractId, apptId);
+        }
+
+        if (depositCents > 0) {
+          db.prepare(`
+            INSERT INTO transactions (
+              id, clinic_id, patient_id, appointment_id, professional_id,
+              type, category, description, amount_cents, method, status,
+              pix_txid, pix_payload, due_date, paid_at, created_at
+            ) VALUES (?, ?, ?, ?, ?, 'income', 'sinal_pix', ?, ?, 'pix', ?, ?, ?, ?, ?, ?)
+          `).run(
+            makeId("tx"),
+            clinic.id,
+            patient.id,
+            apptId,
+            professional.id,
+            `Sinal Pix · ${title} · ${patient.name}`,
+            depositCents,
+            depositPaid ? "paid" : "pending",
+            pixTxid,
+            pixPayload,
+            formatDateFromIso(startsIso),
+            depositPaid ? nowIso : null,
+            nowIso,
+          );
+        }
+
+        promotePatientStage(
+          db,
+          patient.id,
+          requestedStatus === "confirmed" ? "confirmado" : "agendado",
+          `Agendamento criado (${title})`,
+          req.user?.name || "admin",
+        );
+
+        return { patient };
+      });
+
+      if (txResult.conflict) {
+        return res.status(409).json({
+          error: `Conflito de horario com "${txResult.conflict.title || txResult.conflict.patient_name || "outro agendamento"}" (${formatTimeFromIso(txResult.conflict.starts_at)} - ${formatTimeFromIso(txResult.conflict.ends_at)}). Use allowOverlap para forcar encaixe.`,
+          code: "SLOT_CONFLICT",
+          conflict: txResult.conflict,
+        });
+      }
+      if (txResult.patientNotFound) {
+        return res.status(404).json({
+          error: "Paciente nao encontrado nesta clinica.",
+          code: "PATIENT_NOT_FOUND",
+        });
+      }
+      const { patient } = txResult;
 
       const createdRow = db
         .prepare(`
@@ -1617,160 +1668,215 @@ export function createAdminRouter(db) {
     const baseOrigin = getBaseOrigin(req);
     const body = req.body || {};
 
-    const current = db
-      .prepare("SELECT * FROM appointments WHERE id = ? AND clinic_id = ? LIMIT 1")
-      .get(req.params.id, clinic.id);
-    if (!current) {
-      return res.status(404).json({ error: "Agendamento nao encontrado.", code: "NOT_FOUND" });
+    if (body.status !== undefined && !APPOINTMENT_STATUSES.has(body.status)) {
+      return res.status(400).json({ error: "Status de agendamento invalido.", code: "INVALID_STATUS" });
     }
 
-    const nextProfessionalId = body.professionalId
-      ? String(body.professionalId).trim()
-      : current.professional_id;
-    const prof = db
-      .prepare("SELECT * FROM professionals WHERE id = ? AND clinic_id = ? LIMIT 1")
-      .get(nextProfessionalId, clinic.id);
-    if (!prof) {
-      return res.status(404).json({ error: "Profissional nao encontrado.", code: "PROFESSIONAL_NOT_FOUND" });
-    }
+    const tx = withImmediateTx(db, () => {
+      const current = db
+        .prepare("SELECT * FROM appointments WHERE id = ? AND clinic_id = ? LIMIT 1")
+        .get(req.params.id, clinic.id);
+      if (!current) return { notFound: true };
 
-    let nextStartsIso = current.starts_at;
-    if (body.startsAt || (body.date && body.time)) {
-      const rawStarts = body.startsAt || `${String(body.date).trim()}T${String(body.time).trim()}:00-03:00`;
-      const parsed = toSaoPauloIso(rawStarts);
-      if (!parsed) {
-        return res.status(400).json({ error: "Horario inicial invalido.", code: "INVALID_START_TIME" });
+      const nextProfessionalId = body.professionalId
+        ? String(body.professionalId).trim()
+        : current.professional_id;
+      const prof = db
+        .prepare("SELECT * FROM professionals WHERE id = ? AND clinic_id = ? LIMIT 1")
+        .get(nextProfessionalId, clinic.id);
+      if (!prof) return { profNotFound: true };
+
+      let nextStartsIso = current.starts_at;
+      if (body.startsAt || (body.date && body.time)) {
+        const rawStarts = body.startsAt || `${String(body.date).trim()}T${String(body.time).trim()}:00-03:00`;
+        const parsed = toSaoPauloIso(rawStarts);
+        if (!parsed) return { badStart: true };
+        nextStartsIso = parsed;
       }
-      nextStartsIso = parsed;
-    }
 
-    const nextDurationMin =
-      body.durationMin !== undefined
-        ? Math.min(480, Math.max(10, Number(body.durationMin)))
-        : current.duration_min;
-    const nextEndsIso =
-      body.endsAt !== undefined
-        ? toSaoPauloIso(body.endsAt)
-        : toSaoPauloIso(new Date(new Date(nextStartsIso).getTime() + nextDurationMin * 60 * 1000));
+      const nextDurationMin =
+        body.durationMin !== undefined
+          ? Math.min(480, Math.max(10, Number(body.durationMin)))
+          : current.duration_min;
+      const nextEndsIso =
+        body.endsAt !== undefined
+          ? toSaoPauloIso(body.endsAt)
+          : toSaoPauloIso(new Date(new Date(nextStartsIso).getTime() + nextDurationMin * 60 * 1000));
 
-    if (!nextEndsIso || new Date(nextEndsIso).getTime() <= new Date(nextStartsIso).getTime()) {
-      return res.status(400).json({ error: "Horario final invalido.", code: "INVALID_END_TIME" });
-    }
+      if (!nextEndsIso || new Date(nextEndsIso).getTime() <= new Date(nextStartsIso).getTime()) {
+        return { badEnd: true };
+      }
 
-    const timeChanged =
-      nextStartsIso !== current.starts_at ||
-      nextEndsIso !== current.ends_at ||
-      nextProfessionalId !== current.professional_id;
+      const timeChanged =
+        nextStartsIso !== current.starts_at ||
+        nextEndsIso !== current.ends_at ||
+        nextProfessionalId !== current.professional_id;
 
-    if (timeChanged && !body.allowOverlap) {
-      const check = findAppointmentConflict(
-        db,
-        clinic.id,
+      if (timeChanged && ["completed", "no_show", "cancelled"].includes(current.status)) {
+        transition("appointment", current.status, "reschedule");
+      }
+
+      if (timeChanged && !body.allowOverlap) {
+        const check = findAppointmentConflict(
+          db,
+          clinic.id,
+          nextProfessionalId,
+          nextStartsIso,
+          nextEndsIso,
+          current.id,
+        );
+        if (check.conflict) return { conflict: check.conflict };
+      }
+
+      let nextStatus = current.status;
+      if (body.status !== undefined && body.status !== current.status) {
+        nextStatus = transition("appointment", current.status, appointmentStatusToEvent(body.status));
+      }
+
+      let nextDepositStatus = current.deposit_status;
+      let nextDepositPaidAt = current.deposit_paid_at;
+      const nowIso = new Date().toISOString();
+      if (body.depositStatus !== undefined && body.depositStatus !== current.deposit_status) {
+        if (["cancelled", "no_show", "blocked"].includes(nextStatus)) {
+          transition("appointment", nextStatus, "confirm", {
+            message: "Nao e possivel alterar sinal de atendimento cancelado, bloqueado ou com falta.",
+          });
+        }
+        if (body.depositStatus === "paid") {
+          nextDepositStatus = transition("deposit", current.deposit_status, "pay");
+          nextDepositPaidAt = nextDepositPaidAt || nowIso;
+          if (nextStatus === "scheduled") nextStatus = transition("appointment", nextStatus, "confirm");
+        } else if (body.depositStatus === "reported") {
+          nextDepositStatus = transition("deposit", current.deposit_status, "declare_pix");
+        } else {
+          transition("deposit", current.deposit_status, `__to_${body.depositStatus}`);
+        }
+      }
+
+      const nextTitle = body.title !== undefined ? String(body.title).trim().slice(0, 140) : current.title;
+      const nextNotes = body.notes !== undefined ? String(body.notes).trim().slice(0, 1000) : current.notes;
+      const nextComplaint =
+        body.chiefComplaint !== undefined
+          ? String(body.chiefComplaint).trim().slice(0, 400)
+          : current.chief_complaint;
+      const nextPriceCents =
+        body.priceCents !== undefined ? Math.max(0, Number(body.priceCents)) : current.price_cents;
+      const nextDepositCents =
+        body.depositCents !== undefined ? Math.max(0, Number(body.depositCents)) : current.deposit_cents;
+      const nextCalledRoom =
+        body.calledRoom !== undefined ? String(body.calledRoom).trim().slice(0, 80) : current.called_room;
+
+      const confirmedAt =
+        nextStatus === "confirmed" && !current.confirmed_at ? nowIso : current.confirmed_at;
+      const checkedInAt =
+        nextStatus === "waiting" && !current.checked_in_at ? nowIso : current.checked_in_at;
+      const calledAt = nextStatus === "called" && !current.called_at ? nowIso : current.called_at;
+
+      db.prepare(`
+        UPDATE appointments
+        SET
+          professional_id = ?,
+          title = ?,
+          starts_at = ?,
+          ends_at = ?,
+          duration_min = ?,
+          status = ?,
+          price_cents = ?,
+          deposit_cents = ?,
+          deposit_status = ?,
+          deposit_paid_at = ?,
+          confirmed_at = ?,
+          checked_in_at = ?,
+          called_at = ?,
+          called_room = ?,
+          chief_complaint = ?,
+          notes = ?,
+          updated_at = ?
+        WHERE id = ? AND clinic_id = ?
+      `).run(
         nextProfessionalId,
+        nextTitle,
         nextStartsIso,
         nextEndsIso,
+        nextDurationMin,
+        nextStatus,
+        nextPriceCents,
+        nextDepositCents,
+        nextDepositStatus,
+        nextDepositPaidAt,
+        confirmedAt,
+        checkedInAt,
+        calledAt,
+        nextCalledRoom,
+        nextComplaint,
+        nextNotes,
+        nowIso,
         current.id,
+        clinic.id,
       );
-      if (check.conflict) {
-        return res.status(409).json({
-          error: `Conflito de horario com "${check.conflict.title || check.conflict.patient_name || "outro agendamento"}".`,
-          code: "SLOT_CONFLICT",
-          conflict: check.conflict,
-        });
+
+      if (nextDepositStatus === "paid" && current.deposit_status !== "paid") {
+        const pendingTx = db
+          .prepare("SELECT id, status FROM transactions WHERE appointment_id = ? AND category = 'sinal_pix' ORDER BY created_at DESC LIMIT 1")
+          .get(current.id);
+        if (pendingTx && pendingTx.status === "pending") {
+          transition("transaction", pendingTx.status, "pay");
+          db.prepare("UPDATE transactions SET status = 'paid', paid_at = ? WHERE id = ?").run(nowIso, pendingTx.id);
+        }
       }
-    }
-
-    let nextStatus = current.status;
-    if (body.status !== undefined) {
-      if (!APPOINTMENT_STATUSES.has(body.status)) {
-        return res.status(400).json({ error: "Status de agendamento invalido.", code: "INVALID_STATUS" });
+      if (nextStatus === "cancelled" && ["pending", "reported"].includes(nextDepositStatus)) {
+        const cancelledDep = transition("deposit", nextDepositStatus, "cancel");
+        db.prepare("UPDATE appointments SET deposit_status = ? WHERE id = ?").run(cancelledDep, current.id);
+        db.prepare("UPDATE transactions SET status = 'cancelled' WHERE appointment_id = ? AND status = 'pending'").run(current.id);
       }
-      nextStatus = body.status;
-    }
 
-    const nowIso = new Date().toISOString();
-    const nextTitle = body.title !== undefined ? String(body.title).trim().slice(0, 140) : current.title;
-    const nextNotes = body.notes !== undefined ? String(body.notes).trim().slice(0, 1000) : current.notes;
-    const nextComplaint =
-      body.chiefComplaint !== undefined
-        ? String(body.chiefComplaint).trim().slice(0, 400)
-        : current.chief_complaint;
-    const nextPriceCents =
-      body.priceCents !== undefined ? Math.max(0, Number(body.priceCents)) : current.price_cents;
-    const nextDepositCents =
-      body.depositCents !== undefined ? Math.max(0, Number(body.depositCents)) : current.deposit_cents;
-    const nextCalledRoom =
-      body.calledRoom !== undefined ? String(body.calledRoom).trim().slice(0, 80) : current.called_room;
-
-    const confirmedAt =
-      nextStatus === "confirmed" && !current.confirmed_at ? nowIso : current.confirmed_at;
-    const checkedInAt =
-      nextStatus === "waiting" && !current.checked_in_at ? nowIso : current.checked_in_at;
-    const calledAt = nextStatus === "called" && !current.called_at ? nowIso : current.called_at;
-
-    db.prepare(`
-      UPDATE appointments
-      SET
-        professional_id = ?,
-        title = ?,
-        starts_at = ?,
-        ends_at = ?,
-        duration_min = ?,
-        status = ?,
-        price_cents = ?,
-        deposit_cents = ?,
-        confirmed_at = ?,
-        checked_in_at = ?,
-        called_at = ?,
-        called_room = ?,
-        chief_complaint = ?,
-        notes = ?,
-        updated_at = ?
-      WHERE id = ? AND clinic_id = ?
-    `).run(
-      nextProfessionalId,
-      nextTitle,
-      nextStartsIso,
-      nextEndsIso,
-      nextDurationMin,
-      nextStatus,
-      nextPriceCents,
-      nextDepositCents,
-      confirmedAt,
-      checkedInAt,
-      calledAt,
-      nextCalledRoom,
-      nextComplaint,
-      nextNotes,
-      nowIso,
-      current.id,
-      clinic.id,
-    );
-
-    if (current.patient_id) {
-      if (nextStatus === "completed") {
-        db.prepare("UPDATE patients SET last_visit_at = ?, updated_at = ? WHERE id = ?").run(
-          nextStartsIso,
-          nowIso,
-          current.patient_id,
-        );
-        promotePatientStage(
-          db,
-          current.patient_id,
-          "avaliado",
-          `Atendimento concluido (${nextTitle})`,
-          req.user?.name || "admin",
-        );
-      } else if (nextStatus === "confirmed") {
-        promotePatientStage(
-          db,
-          current.patient_id,
-          "confirmado",
-          "Consulta confirmada na agenda",
-          req.user?.name || "admin",
-        );
+      if (current.patient_id) {
+        if (nextStatus === "completed") {
+          db.prepare("UPDATE patients SET last_visit_at = ?, updated_at = ? WHERE id = ?").run(
+            nextStartsIso,
+            nowIso,
+            current.patient_id,
+          );
+          promotePatientStage(
+            db,
+            current.patient_id,
+            "avaliado",
+            `Atendimento concluido (${nextTitle})`,
+            req.user?.name || "admin",
+          );
+        } else if (nextStatus === "confirmed") {
+          promotePatientStage(
+            db,
+            current.patient_id,
+            "confirmado",
+            "Consulta confirmada na agenda",
+            req.user?.name || "admin",
+          );
+        }
       }
+      return { current, nextStatus };
+    });
+
+    if (tx.notFound) {
+      return res.status(404).json({ error: "Agendamento nao encontrado.", code: "NOT_FOUND" });
     }
+    if (tx.profNotFound) {
+      return res.status(404).json({ error: "Profissional nao encontrado.", code: "PROFESSIONAL_NOT_FOUND" });
+    }
+    if (tx.badStart) {
+      return res.status(400).json({ error: "Horario inicial invalido.", code: "INVALID_START_TIME" });
+    }
+    if (tx.badEnd) {
+      return res.status(400).json({ error: "Horario final invalido.", code: "INVALID_END_TIME" });
+    }
+    if (tx.conflict) {
+      return res.status(409).json({
+        error: `Conflito de horario com "${tx.conflict.title || tx.conflict.patient_name || "outro agendamento"}".`,
+        code: "SLOT_CONFLICT",
+        conflict: tx.conflict,
+      });
+    }
+    const { current, nextStatus } = tx;
 
     const updatedRow = db
       .prepare(`
@@ -1811,29 +1917,44 @@ export function createAdminRouter(db) {
    */
   router.delete("/appointments/:id", (req, res) => {
     const clinic = req.clinic;
-    const current = db
-      .prepare("SELECT * FROM appointments WHERE id = ? AND clinic_id = ? LIMIT 1")
-      .get(req.params.id, clinic.id);
-    if (!current) {
+    const resTx = withImmediateTx(db, () => {
+      const current = db
+        .prepare("SELECT * FROM appointments WHERE id = ? AND clinic_id = ? LIMIT 1")
+        .get(req.params.id, clinic.id);
+      if (!current) return { notFound: true };
+
+      const hard = req.query.hard === "1" || req.query.hard === "true" || current.kind === "block";
+      if (hard) {
+        db.prepare("DELETE FROM appointments WHERE id = ? AND clinic_id = ?").run(current.id, clinic.id);
+        return { hard: true, current };
+      }
+
+      const nextStatus = transition("appointment", current.status, "cancel");
+      const nowIso = new Date().toISOString();
+      db.prepare("UPDATE appointments SET status = ?, updated_at = ? WHERE id = ?").run(
+        nextStatus,
+        nowIso,
+        current.id,
+      );
+      if (["pending", "reported"].includes(current.deposit_status)) {
+        const nextDeposit = transition("deposit", current.deposit_status, "cancel");
+        db.prepare("UPDATE appointments SET deposit_status = ? WHERE id = ?").run(nextDeposit, current.id);
+      }
+      db.prepare("UPDATE transactions SET status = 'cancelled' WHERE appointment_id = ? AND status = 'pending'").run(current.id);
+      return { hard: false, current };
+    });
+
+    if (resTx.notFound) {
       return res.status(404).json({ error: "Agendamento nao encontrado.", code: "NOT_FOUND" });
     }
-
-    const hard = req.query.hard === "1" || req.query.hard === "true" || current.kind === "block";
-    if (hard) {
-      db.prepare("DELETE FROM appointments WHERE id = ? AND clinic_id = ?").run(current.id, clinic.id);
-      return res.json({ ok: true, deleted: true, id: current.id });
+    if (resTx.hard) {
+      return res.json({ ok: true, deleted: true, id: resTx.current.id });
     }
-
-    const nowIso = new Date().toISOString();
-    db.prepare("UPDATE appointments SET status = 'cancelled', updated_at = ? WHERE id = ?").run(
-      nowIso,
-      current.id,
-    );
     dispatchWebhookEvent(db, clinic.id, "appointment.cancelled", {
-      appointmentId: current.id,
-      patientId: current.patient_id,
+      appointmentId: resTx.current.id,
+      patientId: resTx.current.patient_id,
     });
-    return res.json({ ok: true, cancelled: true, id: current.id });
+    return res.json({ ok: true, cancelled: true, id: resTx.current.id });
   });
 
   /**
@@ -1842,49 +1963,62 @@ export function createAdminRouter(db) {
   router.post("/appointments/:id/status", (req, res) => {
     const clinic = req.clinic;
     const baseOrigin = getBaseOrigin(req);
-    const status = String(req.body?.status || "").trim();
-    if (!APPOINTMENT_STATUSES.has(status)) {
+    const requestedStatus = String(req.body?.status || "").trim();
+    if (!APPOINTMENT_STATUSES.has(requestedStatus)) {
       return res.status(400).json({ error: "Status invalido.", code: "INVALID_STATUS" });
     }
 
-    const current = db
-      .prepare("SELECT * FROM appointments WHERE id = ? AND clinic_id = ? LIMIT 1")
-      .get(req.params.id, clinic.id);
-    if (!current) {
+    const resTx = withImmediateTx(db, () => {
+      const current = db
+        .prepare("SELECT * FROM appointments WHERE id = ? AND clinic_id = ? LIMIT 1")
+        .get(req.params.id, clinic.id);
+      if (!current) return { notFound: true };
+
+      const status = transition("appointment", current.status, appointmentStatusToEvent(requestedStatus));
+      const nowIso = new Date().toISOString();
+      const prof = db
+        .prepare("SELECT room_name FROM professionals WHERE id = ?")
+        .get(current.professional_id);
+
+      const confirmedAt = status === "confirmed" ? current.confirmed_at || nowIso : current.confirmed_at;
+      const checkedInAt = status === "waiting" ? current.checked_in_at || nowIso : current.checked_in_at;
+      const calledAt = status === "called" ? nowIso : current.called_at;
+      const calledRoom =
+        status === "called"
+          ? String(req.body?.roomName || current.called_room || prof?.room_name || "Consultorio 01").slice(0, 80)
+          : current.called_room;
+
+      db.prepare(`
+        UPDATE appointments
+        SET status = ?, confirmed_at = ?, checked_in_at = ?, called_at = ?, called_room = ?, updated_at = ?
+        WHERE id = ?
+      `).run(status, confirmedAt, checkedInAt, calledAt, calledRoom, nowIso, current.id);
+
+      if (status === "cancelled" && ["pending", "reported"].includes(current.deposit_status)) {
+        const nextDeposit = transition("deposit", current.deposit_status, "cancel");
+        db.prepare("UPDATE appointments SET deposit_status = ? WHERE id = ?").run(nextDeposit, current.id);
+        db.prepare("UPDATE transactions SET status = 'cancelled' WHERE appointment_id = ? AND status = 'pending'").run(current.id);
+      }
+
+      if (current.patient_id) {
+        if (status === "completed") {
+          db.prepare("UPDATE patients SET last_visit_at = ?, updated_at = ? WHERE id = ?").run(
+            current.starts_at,
+            nowIso,
+            current.patient_id,
+          );
+          promotePatientStage(db, current.patient_id, "avaliado", "Consulta concluida", req.user?.name || "admin");
+        } else if (status === "confirmed") {
+          promotePatientStage(db, current.patient_id, "confirmado", "Consulta confirmada", req.user?.name || "admin");
+        }
+      }
+      return { current, status, calledRoom };
+    });
+
+    if (resTx.notFound) {
       return res.status(404).json({ error: "Agendamento nao encontrado.", code: "NOT_FOUND" });
     }
-
-    const nowIso = new Date().toISOString();
-    const prof = db
-      .prepare("SELECT room_name FROM professionals WHERE id = ?")
-      .get(current.professional_id);
-
-    const confirmedAt = status === "confirmed" ? current.confirmed_at || nowIso : current.confirmed_at;
-    const checkedInAt = status === "waiting" ? current.checked_in_at || nowIso : current.checked_in_at;
-    const calledAt = status === "called" ? nowIso : current.called_at;
-    const calledRoom =
-      status === "called"
-        ? String(req.body?.roomName || current.called_room || prof?.room_name || "Consultorio 01").slice(0, 80)
-        : current.called_room;
-
-    db.prepare(`
-      UPDATE appointments
-      SET status = ?, confirmed_at = ?, checked_in_at = ?, called_at = ?, called_room = ?, updated_at = ?
-      WHERE id = ?
-    `).run(status, confirmedAt, checkedInAt, calledAt, calledRoom, nowIso, current.id);
-
-    if (current.patient_id) {
-      if (status === "completed") {
-        db.prepare("UPDATE patients SET last_visit_at = ?, updated_at = ? WHERE id = ?").run(
-          current.starts_at,
-          nowIso,
-          current.patient_id,
-        );
-        promotePatientStage(db, current.patient_id, "avaliado", "Consulta concluida", req.user?.name || "admin");
-      } else if (status === "confirmed") {
-        promotePatientStage(db, current.patient_id, "confirmado", "Consulta confirmada", req.user?.name || "admin");
-      }
-    }
+    const { current, status, calledRoom } = resTx;
 
     const updatedRow = db
       .prepare(`
@@ -1920,26 +2054,34 @@ export function createAdminRouter(db) {
   router.post("/appointments/:id/checkin", (req, res) => {
     const clinic = req.clinic;
     const baseOrigin = getBaseOrigin(req);
-    const current = db
-      .prepare("SELECT * FROM appointments WHERE id = ? AND clinic_id = ? LIMIT 1")
-      .get(req.params.id, clinic.id);
-    if (!current) {
+    const nowIso = new Date().toISOString();
+    const resTx = withImmediateTx(db, () => {
+      const current = db
+        .prepare("SELECT * FROM appointments WHERE id = ? AND clinic_id = ? LIMIT 1")
+        .get(req.params.id, clinic.id);
+      if (!current) return { notFound: true };
+      if (current.kind === "block") return { isBlock: true };
+
+      const nextStatus = transition("appointment", current.status, "checkin");
+      db.prepare(`
+        UPDATE appointments
+        SET status = ?, checked_in_at = ?, confirmed_at = COALESCE(confirmed_at, ?), updated_at = ?
+        WHERE id = ?
+      `).run(nextStatus, nowIso, nowIso, nowIso, current.id);
+
+      if (current.patient_id) {
+        promotePatientStage(db, current.patient_id, "confirmado", "Check-in na recepcao", req.user?.name || "admin");
+      }
+      return { current };
+    });
+
+    if (resTx.notFound) {
       return res.status(404).json({ error: "Agendamento nao encontrado.", code: "NOT_FOUND" });
     }
-    if (current.kind === "block") {
+    if (resTx.isBlock) {
       return res.status(400).json({ error: "Bloqueios nao possuem check-in.", code: "IS_BLOCK" });
     }
-
-    const nowIso = new Date().toISOString();
-    db.prepare(`
-      UPDATE appointments
-      SET status = 'waiting', checked_in_at = ?, confirmed_at = COALESCE(confirmed_at, ?), updated_at = ?
-      WHERE id = ?
-    `).run(nowIso, nowIso, nowIso, current.id);
-
-    if (current.patient_id) {
-      promotePatientStage(db, current.patient_id, "confirmado", "Check-in na recepcao", req.user?.name || "admin");
-    }
+    const { current } = resTx;
 
     const updatedRow = db
       .prepare(`
@@ -1975,34 +2117,42 @@ export function createAdminRouter(db) {
   router.post("/appointments/:id/call-tv", (req, res) => {
     const clinic = req.clinic;
     const baseOrigin = getBaseOrigin(req);
-    const current = db
-      .prepare("SELECT * FROM appointments WHERE id = ? AND clinic_id = ? LIMIT 1")
-      .get(req.params.id, clinic.id);
-    if (!current) {
+    const nowIso = new Date().toISOString();
+    const resTx = withImmediateTx(db, () => {
+      const current = db
+        .prepare("SELECT * FROM appointments WHERE id = ? AND clinic_id = ? LIMIT 1")
+        .get(req.params.id, clinic.id);
+      if (!current) return { notFound: true };
+      if (current.kind === "block") return { isBlock: true };
+
+      const nextStatus = transition("appointment", current.status, "call");
+      const prof = db
+        .prepare("SELECT name, room_name FROM professionals WHERE id = ?")
+        .get(current.professional_id);
+      const roomName = String(req.body?.roomName || prof?.room_name || current.called_room || "Consultorio 01")
+        .trim()
+        .slice(0, 80);
+
+      db.prepare(`
+        UPDATE appointments
+        SET
+          status = ?,
+          called_at = ?,
+          called_room = ?,
+          checked_in_at = COALESCE(checked_in_at, ?),
+          updated_at = ?
+        WHERE id = ?
+      `).run(nextStatus, nowIso, roomName, nowIso, nowIso, current.id);
+      return { current, prof, roomName };
+    });
+
+    if (resTx.notFound) {
       return res.status(404).json({ error: "Agendamento nao encontrado.", code: "NOT_FOUND" });
     }
-    if (current.kind === "block") {
+    if (resTx.isBlock) {
       return res.status(400).json({ error: "Bloqueios nao podem ser chamados na TV.", code: "IS_BLOCK" });
     }
-
-    const prof = db
-      .prepare("SELECT name, room_name FROM professionals WHERE id = ?")
-      .get(current.professional_id);
-    const roomName = String(req.body?.roomName || prof?.room_name || current.called_room || "Consultorio 01")
-      .trim()
-      .slice(0, 80);
-    const nowIso = new Date().toISOString();
-
-    db.prepare(`
-      UPDATE appointments
-      SET
-        status = 'called',
-        called_at = ?,
-        called_room = ?,
-        checked_in_at = COALESCE(checked_in_at, ?),
-        updated_at = ?
-      WHERE id = ?
-    `).run(nowIso, roomName, nowIso, nowIso, current.id);
+    const { current, prof, roomName } = resTx;
 
     const updatedRow = db
       .prepare(`
@@ -2050,84 +2200,100 @@ export function createAdminRouter(db) {
   router.post("/appointments/:id/confirm-deposit", (req, res) => {
     const clinic = req.clinic;
     const baseOrigin = getBaseOrigin(req);
-    const current = db
-      .prepare("SELECT * FROM appointments WHERE id = ? AND clinic_id = ? LIMIT 1")
-      .get(req.params.id, clinic.id);
-    if (!current) {
+    const nowIso = new Date().toISOString();
+    const resTx = withImmediateTx(db, () => {
+      const current = db
+        .prepare("SELECT * FROM appointments WHERE id = ? AND clinic_id = ? LIMIT 1")
+        .get(req.params.id, clinic.id);
+      if (!current) return { notFound: true };
+      if (current.kind === "block") return { isBlock: true };
+      if (["cancelled", "no_show", "blocked"].includes(current.status)) {
+        transition("appointment", current.status, "confirm", {
+          message: "Nao e possivel confirmar sinal de atendimento cancelado, bloqueado ou com falta.",
+        });
+      }
+
+      const nextDeposit = transition("deposit", current.deposit_status, "pay");
+      const amountCents = Math.max(
+        0,
+        Number(req.body?.amountCents ?? current.deposit_cents ?? 0),
+      );
+      const nextStatus = current.status === "scheduled"
+        ? transition("appointment", current.status, "confirm")
+        : current.status;
+
+      db.prepare(`
+        UPDATE appointments
+        SET
+          deposit_cents = ?,
+          deposit_status = ?,
+          deposit_paid_at = ?,
+          status = ?,
+          confirmed_at = COALESCE(confirmed_at, ?),
+          updated_at = ?
+        WHERE id = ?
+      `).run(amountCents, nextDeposit, nowIso, nextStatus, nowIso, nowIso, current.id);
+
+      const existingTx = db
+        .prepare(`
+          SELECT id, status FROM transactions
+          WHERE appointment_id = ? AND category = 'sinal_pix'
+          ORDER BY created_at DESC LIMIT 1
+        `)
+        .get(current.id);
+
+      if (existingTx) {
+        const nextTxStatus = transition("transaction", existingTx.status, "pay");
+        db.prepare(`
+          UPDATE transactions
+          SET amount_cents = ?, status = ?, paid_at = ?
+          WHERE id = ?
+        `).run(amountCents, nextTxStatus, nowIso, existingTx.id);
+      } else if (amountCents > 0) {
+        const pat = current.patient_id
+          ? db.prepare("SELECT name FROM patients WHERE id = ?").get(current.patient_id)
+          : null;
+        db.prepare(`
+          INSERT INTO transactions (
+            id, clinic_id, patient_id, appointment_id, professional_id,
+            type, category, description, amount_cents, method, status,
+            pix_txid, pix_payload, due_date, paid_at, created_at
+          ) VALUES (?, ?, ?, ?, ?, 'income', 'sinal_pix', ?, ?, 'pix', 'paid', ?, ?, ?, ?, ?)
+        `).run(
+          makeId("tx"),
+          clinic.id,
+          current.patient_id,
+          current.id,
+          current.professional_id,
+          `Sinal Pix · ${current.title || "Consulta"} · ${pat?.name || "Paciente"}`,
+          amountCents,
+          current.pix_txid || "",
+          current.pix_payload || "",
+          getSaoPauloTodayDateStr(),
+          nowIso,
+          nowIso,
+        );
+      }
+
+      if (current.patient_id) {
+        promotePatientStage(
+          db,
+          current.patient_id,
+          "confirmado",
+          `Sinal Pix confirmado (${formatMoneyBr(amountCents)})`,
+          req.user?.name || "admin",
+        );
+      }
+      return { current, amountCents };
+    });
+
+    if (resTx.notFound) {
       return res.status(404).json({ error: "Agendamento nao encontrado.", code: "NOT_FOUND" });
     }
-    if (current.kind === "block") {
+    if (resTx.isBlock) {
       return res.status(400).json({ error: "Bloqueios nao possuem sinal Pix.", code: "IS_BLOCK" });
     }
-
-    const nowIso = new Date().toISOString();
-    const amountCents = Math.max(
-      0,
-      Number(req.body?.amountCents ?? current.deposit_cents ?? 0),
-    );
-    const nextStatus = current.status === "scheduled" ? "confirmed" : current.status;
-
-    db.prepare(`
-      UPDATE appointments
-      SET
-        deposit_cents = ?,
-        deposit_status = 'paid',
-        deposit_paid_at = ?,
-        status = ?,
-        confirmed_at = COALESCE(confirmed_at, ?),
-        updated_at = ?
-      WHERE id = ?
-    `).run(amountCents, nowIso, nextStatus, nowIso, nowIso, current.id);
-
-    const existingTx = db
-      .prepare(`
-        SELECT id FROM transactions
-        WHERE appointment_id = ? AND category = 'sinal_pix'
-        ORDER BY created_at DESC LIMIT 1
-      `)
-      .get(current.id);
-
-    if (existingTx) {
-      db.prepare(`
-        UPDATE transactions
-        SET amount_cents = ?, status = 'paid', paid_at = ?
-        WHERE id = ?
-      `).run(amountCents, nowIso, existingTx.id);
-    } else if (amountCents > 0) {
-      const pat = current.patient_id
-        ? db.prepare("SELECT name FROM patients WHERE id = ?").get(current.patient_id)
-        : null;
-      db.prepare(`
-        INSERT INTO transactions (
-          id, clinic_id, patient_id, appointment_id, professional_id,
-          type, category, description, amount_cents, method, status,
-          pix_txid, pix_payload, due_date, paid_at, created_at
-        ) VALUES (?, ?, ?, ?, ?, 'income', 'sinal_pix', ?, ?, 'pix', 'paid', ?, ?, ?, ?, ?)
-      `).run(
-        makeId("tx"),
-        clinic.id,
-        current.patient_id,
-        current.id,
-        current.professional_id,
-        `Sinal Pix · ${current.title || "Consulta"} · ${pat?.name || "Paciente"}`,
-        amountCents,
-        current.pix_txid || "",
-        current.pix_payload || "",
-        getSaoPauloTodayDateStr(),
-        nowIso,
-        nowIso,
-      );
-    }
-
-    if (current.patient_id) {
-      promotePatientStage(
-        db,
-        current.patient_id,
-        "confirmado",
-        `Sinal Pix confirmado (${formatMoneyBr(amountCents)})`,
-        req.user?.name || "admin",
-      );
-    }
+    const { current, amountCents } = resTx;
 
     const updatedRow = db
       .prepare(`
@@ -3924,12 +4090,12 @@ export function createAdminRouter(db) {
     if (isRestrictedToOwnProfessional(req) && !professionalCanAccessPatient(db, clinic.id, req.professionalId, current.patient_id) && !getActiveBreakGlass(db, clinic.id, req.user?.id, current.patient_id)) {
       return res.status(403).json({ error: "Paciente fora da sua carteira. Solicite acesso emergencial com justificativa.", code: "PROFESSIONAL_SCOPE_RESTRICTED" });
     }
-    if ((current.status || "signed") !== "draft") {
-      return res.status(409).json({
-        error: "Registro clínico finalizado é imutável. Registre um adendo ou retificação.",
-        code: "NOTE_SIGNED_IMMUTABLE",
-      });
-    }
+    const currentNoteState = (current.status || "finalized") === "draft" ? "draft" : "finalized";
+    const noteEvent = body.status === "draft" ? "save_draft" : "finalize";
+    const nextNoteStatus = transition("clinical_note", currentNoteState, noteEvent, {
+      message: "Registro clínico finalizado é imutável. Registre um adendo ou retificação.",
+      code: "NOTE_SIGNED_IMMUTABLE",
+    });
 
     const encounter = clinicalEncounter(body, current);
     const nextPrescriptionJson =
@@ -3971,9 +4137,9 @@ export function createAdminRouter(db) {
       body.cidLabel !== undefined ? String(body.cidLabel).trim().slice(0, 200) : current.cid_label,
       nextPrescriptionJson,
       body.specialtyData !== undefined ? JSON.stringify(sanitizeSpecialtyData(body.specialtyData)) : (current.specialty_data_json || "{}"),
-      body.status === "draft" ? "draft" : "finalized",
-      body.status === "draft" ? null : current.finalized_at || new Date().toISOString(),
-      body.status === "draft" ? null : current.finalized_by_user_id || req.user?.id || null,
+      nextNoteStatus,
+      nextNoteStatus === "draft" ? null : current.finalized_at || new Date().toISOString(),
+      nextNoteStatus === "draft" ? null : current.finalized_by_user_id || req.user?.id || null,
       encounter.at,
       encounter.modality,
       encounter.acknowledgedAt,
@@ -4343,7 +4509,13 @@ export function createAdminRouter(db) {
         if (prof) professionalId = prof.id;
       }
 
-      const status = PROPOSAL_STATUSES.has(body.status) ? body.status : "sent";
+      const status = body.status === "draft" ? "draft" : "sent";
+      if (body.status !== undefined && !["draft", "sent"].includes(body.status)) {
+        return res.status(PROPOSAL_STATUSES.has(body.status) ? 409 : 400).json({
+          error: "Nova proposta deve iniciar como rascunho ou enviada.",
+          code: PROPOSAL_STATUSES.has(body.status) ? "INVALID_INITIAL_STATUS" : "INVALID_STATUS",
+        });
+      }
       const validDays = Math.min(90, Math.max(1, Number(body.validDays || 10)));
       const validUntil = body.validUntil
         ? String(body.validUntil).trim().slice(0, 10)
@@ -4453,87 +4625,94 @@ export function createAdminRouter(db) {
     const baseOrigin = getBaseOrigin(req);
     const body = req.body || {};
 
-    const current = db
-      .prepare("SELECT * FROM proposals WHERE id = ? AND clinic_id = ? LIMIT 1")
-      .get(req.params.id, clinic.id);
-    if (!current) {
-      return res.status(404).json({ error: "Proposta nao encontrada.", code: "NOT_FOUND" });
+    if (body.status !== undefined && !PROPOSAL_STATUSES.has(body.status)) {
+      return res.status(400).json({ error: "Status de proposta invalido.", code: "INVALID_STATUS" });
     }
 
-    let nextStatus = current.status;
-    if (body.status !== undefined) {
-      if (!PROPOSAL_STATUSES.has(body.status)) {
-        return res.status(400).json({ error: "Status de proposta invalido.", code: "INVALID_STATUS" });
+    const resTx = withImmediateTx(db, () => {
+      const current = db
+        .prepare("SELECT * FROM proposals WHERE id = ? AND clinic_id = ? LIMIT 1")
+        .get(req.params.id, clinic.id);
+      if (!current) return { notFound: true };
+
+      let nextStatus = current.status;
+      if (body.status !== undefined && body.status !== current.status) {
+        nextStatus = transition("proposal", current.status, proposalStatusToEvent(body.status));
       }
-      nextStatus = body.status;
-    }
 
-    const nowIso = new Date().toISOString();
-    const sentAt = nextStatus === "sent" && !current.sent_at ? nowIso : current.sent_at;
-    const acceptedAt = nextStatus === "accepted" && !current.accepted_at ? nowIso : current.accepted_at;
+      const nowIso = new Date().toISOString();
+      const sentAt = nextStatus === "sent" && !current.sent_at ? nowIso : current.sent_at;
+      const acceptedAt = nextStatus === "accepted" && !current.accepted_at ? nowIso : current.accepted_at;
 
-    db.prepare(`
-      UPDATE proposals
-      SET
-        title = ?,
-        summary = ?,
-        status = ?,
-        sent_at = ?,
-        accepted_at = ?,
-        valid_until = ?,
-        updated_at = ?
-      WHERE id = ?
-    `).run(
-      body.title !== undefined ? String(body.title).trim().slice(0, 180) : current.title,
-      body.summary !== undefined ? String(body.summary).trim().slice(0, 1000) : current.summary,
-      nextStatus,
-      sentAt,
-      acceptedAt,
-      body.validUntil !== undefined ? String(body.validUntil).trim().slice(0, 10) : current.valid_until,
-      nowIso,
-      current.id,
-    );
-
-    if (nextStatus === "accepted" && current.status !== "accepted") {
-      promotePatientStage(
-        db,
-        current.patient_id,
-        "em_tratamento",
-        `Proposta aceita: ${current.title}`,
-        req.user?.name || "admin",
+      db.prepare(`
+        UPDATE proposals
+        SET
+          title = ?,
+          summary = ?,
+          status = ?,
+          sent_at = ?,
+          accepted_at = ?,
+          valid_until = ?,
+          updated_at = ?
+        WHERE id = ?
+      `).run(
+        body.title !== undefined ? String(body.title).trim().slice(0, 180) : current.title,
+        body.summary !== undefined ? String(body.summary).trim().slice(0, 1000) : current.summary,
+        nextStatus,
+        sentAt,
+        acceptedAt,
+        body.validUntil !== undefined ? String(body.validUntil).trim().slice(0, 10) : current.valid_until,
+        nowIso,
+        current.id,
       );
 
-      const existingTx = db
-        .prepare("SELECT id FROM transactions WHERE proposal_id = ? LIMIT 1")
-        .get(current.id);
-      if (!existingTx) {
-        db.prepare(`
-          INSERT INTO transactions (
-            id, clinic_id, patient_id, proposal_id, professional_id,
-            type, category, description, amount_cents, method, status,
-            pix_txid, pix_payload, due_date, created_at
-          ) VALUES (?, ?, ?, ?, ?, 'income', 'plano', ?, ?, 'pix', 'pending', ?, ?, ?, ?)
-        `).run(
-          makeId("tx"),
-          clinic.id,
+      if (nextStatus === "accepted" && current.status !== "accepted") {
+        promotePatientStage(
+          db,
           current.patient_id,
-          current.id,
-          current.professional_id,
-          `Plano · ${current.title}`,
-          current.deposit_cents > 0 ? current.deposit_cents : current.final_cents,
-          current.pix_txid || "",
-          current.pix_payload || "",
-          getSaoPauloTodayDateStr(),
-          nowIso,
+          "em_tratamento",
+          `Proposta aceita: ${current.title}`,
+          req.user?.name || "admin",
         );
-      }
 
-      dispatchWebhookEvent(db, clinic.id, "proposal.accepted", {
-        proposalId: current.id,
-        patientId: current.patient_id,
-        finalCents: current.final_cents,
-      });
+        const existingTx = db
+          .prepare("SELECT id FROM transactions WHERE proposal_id = ? LIMIT 1")
+          .get(current.id);
+        if (!existingTx) {
+          db.prepare(`
+            INSERT INTO transactions (
+              id, clinic_id, patient_id, proposal_id, professional_id,
+              type, category, description, amount_cents, method, status,
+              pix_txid, pix_payload, due_date, created_at
+            ) VALUES (?, ?, ?, ?, ?, 'income', 'plano', ?, ?, 'pix', 'pending', ?, ?, ?, ?)
+          `).run(
+            makeId("tx"),
+            clinic.id,
+            current.patient_id,
+            current.id,
+            current.professional_id,
+            `Plano · ${current.title}`,
+            current.deposit_cents > 0 ? current.deposit_cents : current.final_cents,
+            current.pix_txid || "",
+            current.pix_payload || "",
+            getSaoPauloTodayDateStr(),
+            nowIso,
+          );
+        }
+
+        dispatchWebhookEvent(db, clinic.id, "proposal.accepted", {
+          proposalId: current.id,
+          patientId: current.patient_id,
+          finalCents: current.final_cents,
+        });
+      }
+      return { current };
+    });
+
+    if (resTx.notFound) {
+      return res.status(404).json({ error: "Proposta nao encontrada.", code: "NOT_FOUND" });
     }
+    const { current } = resTx;
 
     const updated = db
       .prepare(`
