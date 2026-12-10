@@ -38,7 +38,7 @@ const lerSoap = (): Record<string, string> => {
 };
 
 /**
- * Assistente de IA do atendimento: o médico aperta, conversa e decide.
+ * Assistente de IA do atendimento: o dentista aperta, conversa e decide.
  * Vai só o que ele permitir (sem nome nem documentos). A resposta pode virar texto do SOAP.
  */
 export const AssistenteIa: React.FC<{ appointmentId: string }> = ({ appointmentId }) => {
@@ -124,7 +124,7 @@ export const AssistenteIa: React.FC<{ appointmentId: string }> = ({ appointmentI
             <button type="button" role="switch" aria-checked={incluir} className={`aia-dados${incluir ? " is-on" : ""}`} onClick={() => setIncluir((v) => !v)}>
               <i aria-hidden="true" />
               <span>
-                <ShieldCheck size={13} /> {incluir ? "Enviando idade, queixa, escuta, alergias e o rascunho do SOAP. Sem nome nem documentos." : "Sem dados da consulta: só o que você escrever."}
+                <ShieldCheck size={13} /> {incluir ? "Enviando idade, queixa, alergias e o rascunho do SOAP. Sem nome nem documentos." : "Sem dados da consulta: só o que você escrever."}
               </span>
             </button>
           )}

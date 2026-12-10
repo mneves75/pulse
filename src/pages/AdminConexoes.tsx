@@ -13,6 +13,7 @@ import {
   ChevronDown,
   Bot,
   Headset,
+  KeyRound,
   UsersRound,
   Trash2,
   Wifi,
@@ -30,6 +31,7 @@ import { navigate } from "../lib/router";
 import { AiAssistantPanel } from "../components/AiAssistantPanel";
 import { AcessosPanel } from "../components/AcessosPanel";
 import { TeamPanel } from "../components/TeamPanel";
+import { IntegracoesPanel } from "../components/IntegracoesPanel";
 import "../styles/whatsapp.css";
 import "../styles/configuracoes.css";
 
@@ -51,7 +53,7 @@ const STATUS_LABEL: Record<WaStatus["status"], string> = {
   disconnected: "Desconectado",
 };
 
-type BlocoId = "acessos" | "whatsapp" | "equipe" | "ia";
+type BlocoId = "acessos" | "whatsapp" | "equipe" | "ia" | "integracoes";
 
 /** Bloco de configuração: vem fechado; abre ao clicar ou quando o link aponta para ele (#whatsapp, #equipe…). */
 const Bloco: React.FC<{
@@ -84,7 +86,7 @@ const Bloco: React.FC<{
   </details>
 );
 
-const BLOCOS: BlocoId[] = ["acessos", "whatsapp", "equipe", "ia"];
+const BLOCOS: BlocoId[] = ["acessos", "whatsapp", "equipe", "ia", "integracoes"];
 const fromHash = (): BlocoId | null => {
   const h = window.location.hash.replace("#", "") as BlocoId;
   return BLOCOS.includes(h) ? h : null;
@@ -447,6 +449,17 @@ export const AdminConexoes: React.FC<{ context: AdminContextResponse }> = ({ con
         onToggle={toggle}
       >
         <AiAssistantPanel clinicId={context.clinic?.id} onNotice={flash} />
+      </Bloco>
+
+      <Bloco
+        id="integracoes"
+        icon={<KeyRound size={18} />}
+        title="API e webhooks"
+        desc="Chaves da API v1 e avisos automáticos para n8n ou outro sistema."
+        open={aberto.has("integracoes")}
+        onToggle={toggle}
+      >
+        <IntegracoesPanel clinicId={context.clinic?.id} onNotice={flash} />
       </Bloco>
       </div>
     </div>

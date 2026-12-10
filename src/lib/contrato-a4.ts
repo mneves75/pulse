@@ -32,14 +32,14 @@ const METHOD_LABEL: Record<string, string> = {
   transferencia: "transferência bancária",
 };
 
-const CLIENT_LABEL: Record<string, string> = { convenio: "Convênio", prefeitura: "Prefeitura", empresa: "Empresa" };
+const CLIENT_LABEL: Record<string, string> = { convenio: "Convênio", empresa: "Empresa" };
 
 function itemsTable(c: ContractDetail): string {
   const isPatient = c.kind === "paciente";
   const rows = c.items
     .map(
       (i) => `<tr>
-        <td>${e(i.name)}${i.sigtapCode ? `<div class="mini">SIGTAP ${e(i.sigtapCode)}</div>` : ""}</td>
+        <td>${e(i.name)}</td>
         ${isPatient ? `<td class="r">${i.qty}</td>` : ""}
         <td class="r">${money(i.unitCents)}</td>
         ${isPatient ? `<td class="r">${money(i.unitCents * i.qty)}</td>` : ""}

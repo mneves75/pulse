@@ -54,7 +54,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
   const [totpCode, setTotpCode] = useState("");
   const [showPwd, setShowPwd] = useState(false);
   const [busy, setBusy] = useState(false);
-  type DemoRole = "recepcao" | "enfermagem" | "medico" | "clinico" | "cardiologia" | "dentista" | "fisioterapia";
+  type DemoRole = "recepcao" | "enfermagem" | "dentista";
   const [demoBusy, setDemoBusy] = useState<false | "gestao" | DemoRole>(false);
   const [error, setError] = useState("");
 
@@ -138,13 +138,13 @@ export const AuthGate: React.FC<AuthGateProps> = ({
     }
   }
 
-  // Sem botão de demo na tela. Para entrar na demo local (só fora de produção): /admin?demo ou ?demo=medico.
+  // Sem botão de demo na tela. Para entrar na demo local (só fora de produção): /admin?demo ou ?demo=dentista.
   useEffect(() => {
     if (!demoAvailable || needsSetup) return;
     const q = new URLSearchParams(window.location.search);
     if (!q.has("demo")) return;
     const as = q.get("demo");
-    const valid: DemoRole[] = ["recepcao", "enfermagem", "medico", "clinico", "cardiologia", "dentista", "fisioterapia"];
+    const valid: DemoRole[] = ["recepcao", "enfermagem", "dentista"];
     void handleDemoLogin(as && valid.includes(as as DemoRole) ? (as as DemoRole) : undefined);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -162,12 +162,12 @@ export const AuthGate: React.FC<AuthGateProps> = ({
             </div>
 
             <h1 className="auth-rail-title">
-              Cadeira cheia no particular. Zero glosa no SUS.
+              Cadeira cheia, plano aprovado e prontuário odontológico em um lugar só.
             </h1>
 
             <p className="auth-rail-desc">
-              Agenda blindada com sinal no Pix, CRM de orçamentos parados, prontuário CID-10/SIGTAP
-              e inteligência mensal DATASUS para credenciamento em Prefeituras.
+              Agenda blindada com sinal no Pix, CRM de planos de tratamento parados, odontograma
+              e contratos de ortodontia com parcelas mensais.
             </p>
 
             <ul className="auth-rail-list">
@@ -181,7 +181,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
               </li>
               <li>
                 <Check size={16} strokeWidth={2.2} style={{ flex: "none", marginTop: 2 }} />
-                <span>Base oficial DATASUS/SIGTAP com diff mensal, anti-glosa e dossiê A4.</span>
+                <span>Odontograma por dente e face que vira plano de tratamento com um clique.</span>
               </li>
             </ul>
           </div>
@@ -207,7 +207,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
               <p className="auth-form-sub">
                 {needsSetup
                   ? "Defina o responsável da instalação. Leva menos de 30 segundos."
-                  : "Acesse o Raio-X, a Agenda Blindada, o CRM e o Radar SUS."}
+                  : "Acesse o Raio-X, a Agenda Blindada, o CRM e o Radar de Recuperação."}
               </p>
             </div>
 
@@ -262,7 +262,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                   className="input"
                   type="text"
                   autoComplete="name"
-                  placeholder="Ex.: Dra. Helena Vilar"
+                  placeholder="Ex.: Dra. Marina Lopes"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   required

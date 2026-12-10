@@ -115,7 +115,7 @@ export const ProblemasPanel: React.FC<{
                   if (await run(`n_${p.id}`, () => api.admin.mudarProblema(patientId, p.id, { note: nota.trim() }))) setNota("");
                 }}
               >
-                <input className="input" placeholder="Anotar como está (ex.: melhorou com fisioterapia)" value={nota} onChange={(e) => setNota(e.target.value)} />
+                <input className="input" placeholder="Anotar como está (ex.: melhorou depois da raspagem)" value={nota} onChange={(e) => setNota(e.target.value)} />
                 <button type="submit" className="btn btn-secondary btn-sm" disabled={!nota.trim() || busy === `n_${p.id}`}>
                   <History size={13} /> Anotar
                 </button>

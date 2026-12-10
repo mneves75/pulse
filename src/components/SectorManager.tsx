@@ -9,7 +9,7 @@ const COLORS = ["menta", "azul", "coral", "sol", "mineral"] as const;
 
 type Draft = { id?: string; name: string; color?: string; memberIds: string[] };
 
-/** Quem atende WhatsApp: Recepção ou Gestão. Médico e enfermagem não entram nas Conversas. */
+/** Quem atende WhatsApp: Recepção ou Gestão. Dentista e auxiliar não entram nas Conversas. */
 export function chatMembers(team: WaTeam): WaTeamMember[] {
   return team.members.filter((m) => !m.accesses || m.accesses.includes("recepcao") || m.accesses.includes("gestao"));
 }

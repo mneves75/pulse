@@ -1,12 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { AlertCircle, Archive, Clock, Globe, Landmark, Loader2, Pencil, Plus, Save, Trash2, X } from "lucide-react";
+import { AlertCircle, Archive, Clock, Globe, Loader2, Pencil, Plus, Save, Trash2, X } from "lucide-react";
 import { api, ApiError, formatCurrency, type AdminContextResponse } from "../lib/api";
 import "../styles/equipes.css";
 import "../styles/whatsapp.css";
 import "../styles/servicos.css";
-import { SigtapPicker, formatSigtap } from "../components/SigtapPicker";
-
-export { formatSigtap };
 
 /** Serviço como o servidor devolve (/api/admin/studio/services). */
 interface Servico {
@@ -20,8 +17,6 @@ interface Servico {
   returnCycleDays: number;
   featured: boolean;
   active: boolean;
-  sigtapCode: string;
-  sigtapName: string;
 }
 
 interface Form {
@@ -35,11 +30,9 @@ interface Form {
   returnCycleDays: string;
   featured: boolean;
   active: boolean;
-  sigtapCode: string;
-  sigtapName: string;
 }
 
-const CATEGORIES = ["Consulta", "Retorno", "Exame", "Procedimento", "Terapia", "Vacina", "Outro"];
+const CATEGORIES = ["Diagnóstico", "Prevenção", "Dentística", "Endodontia", "Periodontia", "Cirurgia", "Prótese", "Ortodontia", "Odontopediatria", "Estética", "Outro"];
 
 const reais = (cents: number) => (cents / 100).toFixed(2).replace(".", ",");
 const toCents = (v: string) => Math.max(0, Math.round((parseFloat(String(v).replace(/\./g, "").replace(",", ".")) || 0) * 100));
@@ -47,7 +40,7 @@ const toCents = (v: string) => Math.max(0, Math.round((parseFloat(String(v).repl
 
 const empty = (): Form => ({
   name: "",
-  category: "Consulta",
+  category: "Diagnóstico",
   description: "",
   durationMin: "30",
   price: "",
@@ -55,14 +48,12 @@ const empty = (): Form => ({
   returnCycleDays: "180",
   featured: true,
   active: true,
-  sigtapCode: "",
-  sigtapName: "",
 });
 
 const fromService = (s: Servico): Form => ({
   id: s.id,
   name: s.name,
-  category: s.category || "Consulta",
+  category: s.category || "Diagnóstico",
   description: s.description || "",
   durationMin: String(s.durationMin),
   price: reais(s.priceCents),
@@ -70,11 +61,8 @@ const fromService = (s: Servico): Form => ({
   returnCycleDays: String(s.returnCycleDays),
   featured: s.featured,
   active: s.active,
-  sigtapCode: s.sigtapCode || "",
-  sigtapName: s.sigtapName || "",
 });
 
-/** Busca de procedimento na tabela SUS (SIGTAP). */
 const ServicoModal: React.FC<{
   initial: Form;
   onClose: () => void;
@@ -104,8 +92,6 @@ const ServicoModal: React.FC<{
       returnCycleDays: Number(f.returnCycleDays) || 180,
       featured: f.featured,
       active: f.active,
-      sigtapCode: f.sigtapCode,
-      sigtapName: f.sigtapName,
     };
     setBusy(true);
     try {
@@ -163,12 +149,6 @@ const ServicoModal: React.FC<{
 
           <label className="field-label" htmlFor="sv-ret">Chamar de volta para retorno depois de (dias)</label>
           <input id="sv-ret" className="input mono" inputMode="numeric" value={f.returnCycleDays} onChange={(e) => set("returnCycleDays", e.target.value.replace(/\D/g, ""))} />
-
-          <span className="field-label">Procedimento na tabela SUS (SIGTAP)</span>
-          <SigtapPicker code={f.sigtapCode} name={f.sigtapName} onPick={(code, name) => setF((x) => ({ ...x, sigtapCode: code, sigtapName: name }))} />
-          <span className="field-hint">
-            Opcional. Liga o serviço ao código oficial: o prontuário já sugere esse procedimento e o Radar SUS usa para convênio e prefeitura.
-          </span>
 
           <label className="field-label" htmlFor="sv-desc">Descrição no site</label>
           <textarea id="sv-desc" className="input" rows={2} maxLength={400} value={f.description} onChange={(e) => set("description", e.target.value)} />
@@ -230,7 +210,6 @@ export const AdminServicos: React.FC<{ context: AdminContextResponse }> = ({ con
 
   const active = useMemo(() => (list || []).filter((s) => s.active), [list]);
   const inactive = useMemo(() => (list || []).filter((s) => !s.active), [list]);
-  const semSus = active.filter((s) => !s.sigtapCode).length;
 
   async function remove(s: Servico) {
     if (!window.confirm(`Apagar "${s.name}"? Se já tiver consulta na agenda, ele só é desativado.`)) return;
@@ -268,15 +247,6 @@ export const AdminServicos: React.FC<{ context: AdminContextResponse }> = ({ con
             </span>
           )}
         </span>
-      </div>
-      <div className="sv-sus">
-        {s.sigtapCode ? (
-          <span className="sv-sus-chip" title={s.sigtapName}>
-            <Landmark size={12} aria-hidden="true" /> <span className="mono">{formatSigtap(s.sigtapCode)}</span>
-          </span>
-        ) : (
-          <span className="sv-sus-none">sem código SUS</span>
-        )}
       </div>
       <div className="sv-money">
         <strong className="mono">{formatCurrency(s.priceCents)}</strong>
@@ -330,16 +300,9 @@ export const AdminServicos: React.FC<{ context: AdminContextResponse }> = ({ con
         </div>
       ) : (
         <div className="panel sv-panel">
-          {semSus > 0 && (
-            <p className="sv-tip">
-              <Landmark size={15} aria-hidden="true" />
-              {semSus === 1 ? "1 serviço ainda está" : `${semSus} serviços ainda estão`} sem código SUS. Ligar o código ajuda no prontuário e no
-              faturamento com convênio e prefeitura.
-            </p>
-          )}
           {active.length === 0 ? (
             <div className="sv-empty">
-              <p>Nenhum serviço ainda. Comece pela consulta da clínica.</p>
+              <p>Nenhum serviço ainda. Comece pela avaliação odontológica.</p>
               <button type="button" className="btn btn-primary btn-sm" onClick={() => setEditing(empty())}>
                 <Plus size={15} /> Criar o primeiro
               </button>

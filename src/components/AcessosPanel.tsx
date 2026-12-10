@@ -3,7 +3,8 @@ import { AlertTriangle, Eye, IdCard, KeyRound, Loader2, Save, Shield, ShieldChec
 import { api, ApiError, type DadosProfissionalInput, type MemberAccess, type ProfissionalDados } from "../lib/api";
 import { SPACES, type Access } from "../lib/spaces";
 import { startVerComo } from "../lib/ver-como";
-import { DadosProfissional, dadosDe, faltasBpa } from "./DadosProfissional";
+import { DadosProfissional, dadosDe } from "./DadosProfissional";
+import { especialidadeOdonto } from "../lib/especialidades";
 import "../styles/dados-profissional.css";
 
 const ORDER: Access[] = ["recepcao", "enfermagem", "profissional", "gestao"];
@@ -17,7 +18,7 @@ function gerarSenha() {
   return Array.from(bytes, (n) => abc[n % abc.length]).join("");
 }
 
-/** Avisa o App para reler a clínica (prontuário passa a abrir a ficha do CBO novo sem F5). */
+/** Avisa o App para reler a clínica (agenda e prontuário mostram a especialidade nova sem F5). */
 const avisarContexto = () => window.dispatchEvent(new Event("pulso:contexto"));
 
 type Prof = ProfissionalDados & { linkedUserId?: string | null };
@@ -168,7 +169,7 @@ export const AcessosPanel: React.FC<{
     return [...d.accesses].sort().join() !== [...m.accesses].sort().join() || (d.professionalId || "") !== (m.professionalId || "");
   };
 
-  /** Entrar no Consultório sem cadastro na agenda: primeiro os dados profissionais (CBO é obrigatório). */
+  /** Entrar no Consultório sem cadastro na agenda: primeiro os dados profissionais (especialidade e CRO). */
   const precisaDados = (m: MemberAccess) => {
     const d = draft[m.id];
     return Boolean(d && d.accesses.includes("profissional") && !d.professionalId && !m.professionalId);
@@ -788,24 +789,14 @@ export const AcessosPanel: React.FC<{
   );
 };
 
-/** Linha curta embaixo do nome: CBO, conselho e se já dá para entrar no BPA. */
-const ProfLinha: React.FC<{ prof: Prof }> = ({ prof }) => {
-  const faltas = faltasBpa(dadosDe(prof));
-  return (
-    <span className="ac-prof-line">
-      {prof.cboLiberado ? (
-        <>
-          <span className="mono">{prof.cboCode}</span> {prof.cboDescricao}
-        </>
-      ) : (
-        <>Sem CBO da lista</>
-      )}
-      {prof.registry ? ` · ${prof.registry}` : ""}
-      {" · "}
-      <strong className={faltas.length ? "is-warn" : "is-ok"}>{faltas.length ? `BPA: falta ${faltas.join(" e ")}` : "BPA ok"}</strong>
-    </span>
-  );
-};
+/** Linha curta embaixo do nome: especialidade e inscrição no CRO. */
+const ProfLinha: React.FC<{ prof: Prof }> = ({ prof }) => (
+  <span className="ac-prof-line">
+    {especialidadeOdonto(prof.specialtyKey)?.label || "Clínico geral"}
+    {" · "}
+    {prof.registry ? prof.registry : <strong className="is-warn">sem CRO</strong>}
+  </span>
+);
 
 /** Editar (ou criar) os dados profissionais de quem atende. */
 const ProfEditor: React.FC<{
@@ -830,15 +821,12 @@ const ProfEditor: React.FC<{
       }}
     >
       <p className="ac-dados-title">{titulo}</p>
-      {prof && !prof.cboLiberado && prof.cboCode && (
-        <p className="field-hint">O CBO atual ({prof.cboCode}) não está na lista de agora. Escolha um para continuar.</p>
-      )}
       <DadosProfissional idPrefix={`pe-${prof?.id || "novo"}`} value={dados} onChange={setDados} />
       <div className="ac-inline-row ac-novo-actions">
         <button type="button" className="btn btn-ghost btn-sm" onClick={onCancel}>
           Cancelar
         </button>
-        <button type="submit" className="btn btn-primary btn-sm" disabled={busy || !dados.cboCode}>
+        <button type="submit" className="btn btn-primary btn-sm" disabled={busy || !dados.specialtyKey}>
           {busy ? <Loader2 size={14} className="wa-spin" /> : <Save size={14} />} Salvar
         </button>
       </div>

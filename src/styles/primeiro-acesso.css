@@ -1,7 +1,7 @@
 /* ==========================================================================
-   Primeiro acesso, no visual das novidades: caixa centralizada com um palco
+   Primeiro acesso: caixa centralizada com um palco
    azul em cima que mostra ao vivo o que a pessoa preenche (página da clínica,
-   semana, equipe, serviços, arquivos do BPA, Pix). Tudo no eixo, sem card
+   semana, equipe, serviços, Pix). Tudo no eixo, sem card
    genérico nem borda colorida.
    ========================================================================== */
 .pa {
@@ -25,8 +25,14 @@
   overflow: hidden;
 }
 
-/* Palco: o mesmo azul pontilhado das novidades, mais baixo nos passos de formulário */
-.pa-palco.nv-palco {
+/* Palco: azul pontilhado, mais baixo nos passos de formulário */
+.pa-palco {
+  position: relative;
+  overflow: hidden;
+  color: #fff;
+  background:
+    radial-gradient(circle at 1px 1px, rgba(255, 255, 255, 0.22) 1px, transparent 0) 0 0 / 22px 22px,
+    radial-gradient(120% 90% at 50% 0%, #4d7bff 0%, #1f56ff 55%, #1340d8 100%);
   height: auto;
   min-height: 0;
   display: grid;
@@ -35,7 +41,7 @@
   gap: 10px;
   padding: 18px 24px 22px;
 }
-.pa-palco-arte { display: grid; place-items: center; min-height: 196px; animation: nv-sobe 360ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.pa-palco-arte { display: grid; place-items: center; min-height: 196px; animation: pa-sobe 360ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
 .pa-caixa.is-oi .pa-palco-arte { min-height: 300px; }
 .pa-caixa.is-pronto .pa-palco-arte { min-height: 230px; }
 .pa-arte { position: relative; width: 100%; display: grid; place-items: center; }
@@ -56,7 +62,7 @@
 /* Miolo */
 .pa-miolo { padding: 26px 40px 30px; display: grid; justify-items: center; gap: 20px; }
 .pa-cabeca { display: grid; justify-items: center; text-align: center; gap: 8px; max-width: 56ch; }
-.pa-cabeca .nv-kicker { margin: 0; }
+.pa-cabeca .pa-kicker { margin: 0; font-size: 12.5px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--acao); }
 .pa-cabeca h1 { margin: 0; font-size: clamp(23px, 3.6vw, 29px); letter-spacing: -0.02em; text-wrap: balance; }
 .pa-cabeca p { margin: 0; color: var(--tinta-2); font-size: 15px; line-height: 1.5; text-wrap: pretty; }
 .pa-corpo { width: min(620px, 100%); display: grid; justify-items: center; align-content: start; gap: 16px; }
@@ -85,13 +91,6 @@
 .pa-pagina-botoes { display: flex; gap: 6px; margin-top: 10px; }
 .pa-pagina-botoes span { display: inline-flex; align-items: center; gap: 4px; padding: 6px 12px; border-radius: 999px; font-size: 11.5px; font-weight: 700; background: #eef3ff; color: #1f56ff; }
 .pa-pagina-botoes span.is-pri { background: #1f56ff; color: #fff; }
-.pa-selo {
-  position: absolute; top: -12px; right: -14px; display: inline-flex; align-items: center; gap: 5px;
-  padding: 6px 11px; border-radius: 999px; font-size: 12px; font-weight: 700;
-  background: #fff; color: #0f9d63; box-shadow: 0 10px 20px -10px rgba(0, 0, 0, 0.45);
-  animation: nv-sobe 320ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
-}
-.pa-selo.is-baixo { position: static; margin-top: 14px; color: #1f56ff; }
 
 /* Arte: semana */
 .pa-semana { display: flex; justify-content: center; gap: 8px; flex-wrap: wrap; }
@@ -107,13 +106,10 @@
 .pa-semana-dia.is-on strong { color: #1f56ff; }
 
 /* Arte: equipe */
-.pa-fotos { display: flex; justify-content: center; }
-.pa-fotos img { width: 118px; height: 118px; object-fit: cover; border-radius: 50%; border: 4px solid #fff; margin: 0 -10px; box-shadow: 0 18px 30px -16px rgba(5, 20, 80, 0.8); }
-.pa-fotos img:nth-child(2) { transform: translateY(-10px); z-index: 1; }
 .pa-time { display: flex; justify-content: center; align-items: center; gap: 10px; flex-wrap: wrap; }
 .pa-time-pessoa {
   width: 140px; display: grid; justify-items: center; gap: 3px; padding: 14px 10px; border-radius: 18px; background: #fff; color: #0f172a; text-align: center;
-  box-shadow: 0 20px 34px -20px rgba(5, 20, 80, 0.8); animation: nv-sobe 320ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  box-shadow: 0 20px 34px -20px rgba(5, 20, 80, 0.8); animation: pa-sobe 320ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 .pa-time-pessoa span { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; margin-bottom: 4px; background: linear-gradient(135deg, #4d7bff, #1340d8); color: #fff; font-weight: 800; }
 .pa-time-pessoa strong { font-size: 13px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -125,19 +121,9 @@
 .pa-agendar > small { font-size: 11px; color: #8a94a8; font-weight: 600; }
 .pa-agendar > strong { font-size: 15px; margin-bottom: 8px; }
 .pa-agendar ul { list-style: none; margin: 0; padding: 0; width: 100%; display: grid; gap: 6px; }
-.pa-agendar li { display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 8px; padding: 9px 12px; border-radius: 12px; background: #f3f6fb; text-align: left; animation: nv-fade 240ms both; }
+.pa-agendar li { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 8px; padding: 9px 12px; border-radius: 12px; background: #f3f6fb; text-align: left; animation: pa-fade 240ms both; }
 .pa-agendar li span { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pa-agendar li em { font-style: normal; font-size: 10.5px; font-weight: 800; padding: 2px 7px; border-radius: 999px; background: #e3f7ee; color: #0f9d63; }
 .pa-agendar li small { font-size: 11.5px; color: #5b6578; font-variant-numeric: tabular-nums; }
-
-/* Arte: arquivos do BPA por prefeitura */
-.pa-arte:has(.pa-arquivos) { grid-auto-flow: row; }
-.pa-arquivos { display: grid; gap: 8px; width: min(380px, 92%); }
-.pa-arquivo { display: flex; align-items: center; gap: 12px; padding: 11px 14px; border-radius: 14px; background: #fff; color: #0f172a; box-shadow: 0 18px 30px -20px rgba(5, 20, 80, 0.8); animation: nv-sobe 320ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
-.pa-arquivo svg { color: #1f56ff; flex: none; }
-.pa-arquivo span { display: grid; min-width: 0; text-align: left; }
-.pa-arquivo strong { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pa-arquivo small { font-size: 11px; color: #5b6578; font-family: var(--fonte-codigo); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Arte: Pix */
 .pa-pix { display: flex; align-items: center; gap: 18px; padding: 18px 22px; border-radius: 20px; background: #fff; color: #0f172a; max-width: 92%; box-shadow: 0 30px 60px -30px rgba(5, 20, 80, 0.7); }
@@ -148,11 +134,22 @@
 .pa-pix em { font-style: normal; font-size: 11.5px; font-weight: 700; color: #0f9d63; }
 
 /* Arte: pronto */
-.pa-mascote { width: 150px; height: auto; filter: drop-shadow(0 24px 30px rgba(5, 20, 80, 0.55)); animation: nv-flutua 3.2s ease-in-out infinite; }
-.pa-caixa.is-pronto .nv-tag { animation: nv-sobe 360ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
-.pa-caixa.is-pronto .nv-tag.is-a { left: 14%; top: 22%; }
-.pa-caixa.is-pronto .nv-tag.is-b { right: 14%; top: 16%; animation-delay: 90ms; }
-.pa-caixa.is-pronto .nv-tag.is-c { right: 18%; bottom: 14%; animation-delay: 180ms; }
+.pa-mascote { width: 150px; height: auto; filter: drop-shadow(0 24px 30px rgba(5, 20, 80, 0.55)); animation: pa-flutua 3.2s ease-in-out infinite; }
+.pa-tag {
+  position: absolute; z-index: 3;
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 7px 12px; border-radius: var(--raio-pilula);
+  background: rgba(255, 255, 255, 0.16); color: #fff;
+  font-size: 12.5px; font-weight: 700;
+  backdrop-filter: blur(8px);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.28);
+  animation: pa-sobe 360ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.pa-tag.is-a { left: 14%; top: 22%; }
+.pa-tag.is-b { right: 14%; top: 16%; animation-delay: 90ms; }
+@keyframes pa-fade { from { opacity: 0; } }
+@keyframes pa-sobe { from { opacity: 0; transform: translateY(14px) scale(0.98); } }
+@keyframes pa-flutua { 50% { transform: translateY(-6px); } }
 
 /* Equipe: um bloco por pessoa */
 .pa-pessoa { width: 100%; display: grid; gap: 6px; padding: 16px; border-radius: 20px; background: var(--rebaixo); }
@@ -161,17 +158,8 @@
 .pa-pessoa-topo .input { text-align: center; font-weight: 600; }
 .pa-pessoa .dp { margin-top: 0; }
 
-/* Serviços com SIGTAP */
+/* Serviços */
 .pa-servico { width: 100%; display: grid; gap: 8px; }
-.pa-servico.is-sus { padding: 12px; border-radius: 18px; background: var(--rebaixo); }
-.pa-sigtap { display: grid; gap: 6px; text-align: center; }
-.pa-sigtap > span { font-size: 12px; font-weight: 600; color: var(--tinta-2); }
-.pa-linha.is-pref { grid-template-columns: 1fr 36px; }
-
-/* Pronto: o que ainda falta */
-.pa-falta { list-style: none; margin: 0; padding: 0; width: 100%; display: grid; gap: 6px; }
-.pa-falta li { display: flex; align-items: flex-start; justify-content: center; gap: 8px; padding: 10px 14px; border-radius: 14px; background: var(--alerta-suave, #fff6e0); font-size: 13px; line-height: 1.4; text-align: center; }
-.pa-falta li svg { flex: none; margin-top: 2px; color: var(--alerta, #b7791f); }
 .pa-nota { display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex-wrap: wrap; }
 .pa-nota.is-fraca { color: var(--tinta-3); font-size: 12.5px; max-width: 52ch; }
 
@@ -272,7 +260,7 @@
 @media (max-width: 640px) {
   .pa-caixa { width: 100%; margin: 0; border-radius: 0; min-height: 100%; }
   .pa-miolo { padding: 22px 16px 26px; }
-  .pa-palco.nv-palco { padding: 14px 10px 18px; }
+  .pa-palco { padding: 14px 10px 18px; }
   .pa-palco-arte { min-height: 170px; }
   .pa-caixa.is-oi .pa-palco-arte { min-height: 240px; }
   .pa-form, .pa-opcoes { grid-template-columns: 1fr; }
@@ -285,26 +273,18 @@
   .pa-trilha li small { display: none; }
   .pa-semana-dia { width: 40px; padding: 10px 2px; }
   .pa-semana-dia span { font-size: 10.5px; }
-  .pa-fotos img { width: 86px; height: 86px; }
   .pa-time-pessoa { width: 120px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .pa, .pa-palco-arte, .pa-selo, .pa-time-pessoa, .pa-arquivo, .pa-agendar li, .pa-mascote, .pa-caixa.is-pronto .nv-tag { animation: none; }
+  .pa, .pa-palco-arte, .pa-time-pessoa, .pa-agendar li, .pa-mascote, .pa-tag { animation: none; }
   .pa-dia i, .pa-dia i::after, .pa-opcao i, .pa-opcao i::after, .pa-proximo, .pa-semana-dia, .pa-trilha li span { transition: none; }
 }
 
 /* Ajustes depois dos prints */
-.pa-palco.nv-palco { gap: 20px; }
-.pa-caixa .nv-tag { z-index: 3; }
+.pa-palco { gap: 20px; }
 .pa-caixa.is-oi .pa-palco-arte { min-height: 330px; }
-.pa-selo { top: auto; bottom: -13px; right: -16px; }
 .pa-opcao.is-on { box-shadow: 0 1px 2px rgba(16, 24, 40, 0.06), 0 10px 22px -16px rgba(16, 24, 40, 0.35); }
 .pa-pessoa .field { justify-items: center; text-align: center; }
-.pa-pessoa .field > .input, .pa-pessoa .field > .select, .pa-pessoa .field > .cbo-pick { width: 100%; }
+.pa-pessoa .field > .input, .pa-pessoa .field > .select { width: 100%; }
 .pa-pessoa .input, .pa-pessoa .select { text-align: center; text-align-last: center; }
-.pa-pessoa .cbo-pick-btn { justify-content: center; gap: 8px; }
-.pa-pessoa .dp-bpa { justify-content: center; text-align: center; }
-@media (max-width: 640px) {
-  .pa-caixa.is-oi .nv-capa-fotos { transform: scale(0.8); }
-}

@@ -1,144 +1,70 @@
 import React from "react";
-import { CheckCircle2, CircleAlert } from "lucide-react";
 import type { DadosProfissionalInput, ProfissionalDados } from "../lib/api";
-import { CboPicker } from "./CboPicker";
+import { ESPECIALIDADES_ODONTO, ESPECIALIDADE_PADRAO, especialidadeOdonto } from "../lib/especialidades";
 
 export const UFS = ["AC", "AL", "AM", "AP", "BA", "CE", "DF", "ES", "GO", "MA", "MG", "MS", "MT", "PA", "PB", "PE", "PI", "PR", "RJ", "RN", "RO", "RR", "RS", "SC", "SE", "SP", "TO"];
-const CONSELHOS = ["CRM", "CRO", "CREFITO"];
 
 export const dadosVazios = (): DadosProfissionalInput => ({
-  cboCode: "",
+  specialtyKey: ESPECIALIDADE_PADRAO,
   professionalRole: "",
-  council: "",
   councilUf: "",
   councilNumber: "",
-  cpf: "",
-  cns: "",
-  ine: "",
 });
 
 export const dadosDe = (p?: Partial<ProfissionalDados> | null): DadosProfissionalInput => ({
-  cboCode: p?.cboLiberado ? p.cboCode || "" : "",
+  specialtyKey: p?.specialtyKey || ESPECIALIDADE_PADRAO,
   professionalRole: p?.role || "",
-  council: p?.council || "",
   councilUf: p?.councilUf || "",
   councilNumber: p?.councilNumber || "",
-  cpf: p?.cpf || "",
-  cns: p?.cns || "",
-  ine: p?.ine || "",
 });
 
-const so = (v: string) => v.replace(/\D/g, "");
-
-export function cpfValido(v: string) {
-  const c = so(v);
-  if (!/^\d{11}$/.test(c) || /^(\d)\1{10}$/.test(c)) return false;
-  const dv = (n: number) => {
-    const s = [...c.slice(0, n)].reduce((t, d, i) => t + Number(d) * (n + 1 - i), 0);
-    const r = (s * 10) % 11;
-    return r === 10 ? 0 : r;
-  };
-  return dv(9) === Number(c[9]) && dv(10) === Number(c[10]);
-}
-
-export function cnsValido(v: string) {
-  const c = so(v);
-  return /^\d{15}$/.test(c) && !/^(\d)\1{14}$/.test(c) && [...c].reduce((s, d, i) => s + Number(d) * (15 - i), 0) % 11 === 0;
-}
-
-const fmtCpf = (v: string) => {
-  const c = so(v).slice(0, 11);
-  return c.replace(/^(\d{3})(\d)/, "$1.$2").replace(/^(\d{3})\.(\d{3})(\d)/, "$1.$2.$3").replace(/\.(\d{3})(\d)/, ".$1-$2");
-};
-const fmtCns = (v: string) => so(v).slice(0, 15).replace(/^(\d{3})(\d)/, "$1 $2").replace(/^(\d{3}) (\d{4})(\d)/, "$1 $2 $3").replace(/^(\d{3}) (\d{4}) (\d{4})(\d)/, "$1 $2 $3 $4");
-
-/** O que falta para os atendimentos dessa pessoa entrarem no BPA. */
-export function faltasBpa(d: DadosProfissionalInput) {
-  const out: string[] = [];
-  if (!d.cboCode) out.push("CBO");
-  if (!cnsValido(d.cns)) out.push("CNS");
-  return out;
-}
-
-/**
- * Dados do profissional para a agenda, o prontuário e o BPA automático:
- * CBO (lista oficial liberada), conselho, CPF, CNS e INE da equipe.
- */
+/** Dados do cirurgião-dentista para a agenda, o prontuário e o site: especialidade do CFO e inscrição no CRO. */
 export const DadosProfissional: React.FC<{
   value: DadosProfissionalInput;
   onChange: (next: DadosProfissionalInput) => void;
   idPrefix: string;
-  /** Clínica que não atende SUS: sem CPF, CNS, INE nem aviso do BPA. */
-  semSus?: boolean;
-}> = ({ value: d, onChange, idPrefix, semSus = false }) => {
+}> = ({ value: d, onChange, idPrefix }) => {
   const set = (patch: Partial<DadosProfissionalInput>) => onChange({ ...d, ...patch });
-  const cpfErro = d.cpf && so(d.cpf).length === 11 && !cpfValido(d.cpf);
-  const cnsErro = d.cns && so(d.cns).length === 15 && !cnsValido(d.cns);
-  const faltas = faltasBpa(d);
+  const labelAtual = especialidadeOdonto(d.specialtyKey)?.label || "";
 
   return (
     <div className="dp">
       <div className="dp-grid">
         <div className="field dp-wide">
-          <label className="field-label" htmlFor={`${idPrefix}-cbo`}>Profissão (CBO)</label>
-          <CboPicker
-            id={`${idPrefix}-cbo`}
+          <label className="field-label" htmlFor={`${idPrefix}-esp-cfo`}>Especialidade (CFO)</label>
+          <select
+            id={`${idPrefix}-esp-cfo`}
+            className="select"
             required
-            value={d.cboCode}
-            onChange={(cboCode, info) =>
-              set({
-                cboCode,
-                council: info?.grupo.conselho || d.council,
-                professionalRole: d.professionalRole || info?.descricao || "",
-              })
-            }
-          />
+            value={d.specialtyKey}
+            onChange={(e) => {
+              const nova = especialidadeOdonto(e.target.value);
+              // O nome na agenda acompanha a especialidade enquanto ninguém escreveu outro.
+              const segue = !d.professionalRole || d.professionalRole === labelAtual;
+              set({ specialtyKey: e.target.value, ...(segue && nova ? { professionalRole: nova.label } : {}) });
+            }}
+          >
+            {ESPECIALIDADES_ODONTO.map((esp) => (
+              <option key={esp.id} value={esp.id}>{esp.label}</option>
+            ))}
+          </select>
         </div>
         <div className="field dp-wide">
           <label className="field-label" htmlFor={`${idPrefix}-esp`}>Como aparece na agenda e no site</label>
-          <input id={`${idPrefix}-esp`} className="input" placeholder="Ex.: Clínica médica e longevidade" maxLength={120} value={d.professionalRole} onChange={(e) => set({ professionalRole: e.target.value })} />
+          <input id={`${idPrefix}-esp`} className="input" placeholder="Ex.: Ortodontia e ortopedia facial" maxLength={120} value={d.professionalRole} onChange={(e) => set({ professionalRole: e.target.value })} />
         </div>
         <div className="field">
-          <label className="field-label" htmlFor={`${idPrefix}-cons`}>Conselho</label>
-          <select id={`${idPrefix}-cons`} className="select" value={d.council} onChange={(e) => set({ council: e.target.value })}>
-            <option value="">—</option>
-            {CONSELHOS.map((c) => <option key={c} value={c}>{c}</option>)}
-          </select>
-        </div>
-        <div className="field">
-          <label className="field-label" htmlFor={`${idPrefix}-uf`}>UF</label>
+          <label className="field-label" htmlFor={`${idPrefix}-uf`}>UF do CRO</label>
           <select id={`${idPrefix}-uf`} className="select" value={d.councilUf} onChange={(e) => set({ councilUf: e.target.value })}>
             <option value="">—</option>
             {UFS.map((u) => <option key={u} value={u}>{u}</option>)}
           </select>
         </div>
         <div className="field">
-          <label className="field-label" htmlFor={`${idPrefix}-num`}>Nº no conselho</label>
-          <input id={`${idPrefix}-num`} className="input mono" maxLength={15} placeholder="123456" value={d.councilNumber} onChange={(e) => set({ councilNumber: e.target.value.toUpperCase() })} />
+          <label className="field-label" htmlFor={`${idPrefix}-num`}>Nº no CRO</label>
+          <input id={`${idPrefix}-num`} className="input mono" maxLength={15} placeholder="12345" value={d.councilNumber} onChange={(e) => set({ councilNumber: e.target.value.toUpperCase() })} />
         </div>
-        {!semSus && (<>
-        <div className="field">
-          <label className="field-label" htmlFor={`${idPrefix}-cpf`}>CPF</label>
-          <input id={`${idPrefix}-cpf`} className={`input mono${cpfErro ? " is-invalid" : ""}`} inputMode="numeric" placeholder="000.000.000-00" value={fmtCpf(d.cpf)} onChange={(e) => set({ cpf: so(e.target.value).slice(0, 11) })} aria-invalid={Boolean(cpfErro)} />
-          {cpfErro && <span className="field-hint dp-err">CPF não confere.</span>}
-        </div>
-        <div className="field">
-          <label className="field-label" htmlFor={`${idPrefix}-cns`}>CNS (cartão do SUS)</label>
-          <input id={`${idPrefix}-cns`} className={`input mono${cnsErro ? " is-invalid" : ""}`} inputMode="numeric" placeholder="000 0000 0000 0000" value={fmtCns(d.cns)} onChange={(e) => set({ cns: so(e.target.value).slice(0, 15) })} aria-invalid={Boolean(cnsErro)} />
-          {cnsErro && <span className="field-hint dp-err">CNS não confere.</span>}
-        </div>
-        <div className="field">
-          <label className="field-label" htmlFor={`${idPrefix}-ine`}>INE da equipe <small>(se a prefeitura pedir)</small></label>
-          <input id={`${idPrefix}-ine`} className="input mono" inputMode="numeric" maxLength={10} placeholder="10 números" value={d.ine} onChange={(e) => set({ ine: so(e.target.value).slice(0, 10) })} />
-        </div>
-        </>)}
       </div>
-      {!semSus && <p className={`dp-bpa${faltas.length ? " is-warn" : " is-ok"}`}>
-        {faltas.length ? <CircleAlert size={15} /> : <CheckCircle2 size={15} />}
-        {faltas.length
-          ? `Para o BPA automático falta: ${faltas.join(" e ")}. Sem isso, os atendimentos desta pessoa ficam pendentes.`
-          : "Pronto para o BPA automático: os atendimentos desta pessoa entram no arquivo do mês."}
-      </p>}
     </div>
   );
 };

@@ -3891,4 +3891,4 @@
 .cl-bk-privacy a { color: inherit; text-decoration: underline; }
 
 /* Retificação do faturamento SUS dentro do adendo */
-.p360-amend-sus { display: grid; gap: 6px; padding: 10px 12px; border-radius: var(--raio-controle); background: var(--superficie-2, var(--hover)); }
+.p360-amend-cid { display: grid; gap: 6px; padding: 10px 12px; border-radius: var(--raio-controle); background: var(--superficie-2, var(--hover)); }

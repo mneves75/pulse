@@ -1,21 +1,16 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, BadgeCheck, Check, CircleAlert, ExternalLink, FileText, Landmark, MapPin, MessageCircle, Plus, QrCode, Trash2 } from "lucide-react";
+import { ArrowLeft, ArrowRight, BadgeCheck, Check, ExternalLink, MapPin, MessageCircle, Plus, QrCode, Trash2 } from "lucide-react";
 import { api, ApiError, type DadosProfissionalInput, type PrimeiroAcesso as Status } from "../lib/api";
 import { adminPathFor, navigate, type AdminSection } from "../lib/router";
-import { ESPECIALISTAS } from "../lib/novidades";
-import { ArteCapa } from "./Novidades";
-import { DadosProfissional, cnsValido, cpfValido, dadosVazios } from "./DadosProfissional";
-import { SigtapPicker, formatSigtap } from "./SigtapPicker";
-import "../styles/novidades.css";
+import { DadosProfissional, dadosVazios } from "./DadosProfissional";
 import "../styles/dados-profissional.css";
 import "../styles/primeiro-acesso.css";
 
 type Dia = { enabled: boolean; start: string; end: string; lunchStart: string; lunchEnd: string };
 type Horas = Record<number, Dia>;
-type Servico = { nome: string; minutos: string; preco: string; sigtap: { code: string; name: string; cents: number } };
+type Servico = { nome: string; minutos: string; preco: string };
 type Pessoa = { nome: string; dados: DadosProfissionalInput };
-/** sigtapCents: valor da tabela SUS (é o que a prefeitura paga, não o preço particular). */
-type Criado = { id: string; nome: string; sigtap: string; sigtapCents?: number };
+type Criado = { id: string; nome: string };
 
 const DIAS = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
 const DIAS_LONGOS = ["Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"];
@@ -37,14 +32,13 @@ const HORAS_PADRAO: Horas = {
   6: { enabled: false, start: "08:00", end: "12:00", lunchStart: "", lunchEnd: "" },
 };
 
-type PassoId = "oi" | "clinica" | "horario" | "equipe" | "servicos" | "sus" | "pagamento" | "pronto";
+type PassoId = "oi" | "clinica" | "horario" | "equipe" | "servicos" | "pagamento" | "pronto";
 const TODOS: Array<{ id: PassoId; titulo: string }> = [
   { id: "oi", titulo: "Boas-vindas" },
   { id: "clinica", titulo: "Clínica" },
   { id: "horario", titulo: "Horário" },
   { id: "equipe", titulo: "Equipe" },
   { id: "servicos", titulo: "Serviços" },
-  { id: "sus", titulo: "SUS" },
   { id: "pagamento", titulo: "Pagamento" },
   { id: "pronto", titulo: "Pronto" },
 ];
@@ -72,21 +66,8 @@ export function rotuloDoHorario(h: Horas): string {
 const centavos = (v: string) => Math.round(Number(String(v).replace(/\./g, "").replace(",", ".")) * 100) || 0;
 const reais = (v: string) => (centavos(v) ? (centavos(v) / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" }) : "");
 const erroDe = (e: unknown) => (e instanceof ApiError ? e.message : "Não deu para salvar. Tente de novo.");
-const servicoVazio = (): Servico => ({ nome: "", minutos: "30", preco: "", sigtap: { code: "", name: "", cents: 0 } });
-const registroDe = (d: DadosProfissionalInput) => [d.council, d.councilNumber && `${d.councilNumber}${d.councilUf ? `/${d.councilUf}` : ""}`].filter(Boolean).join(" ");
-const slugArquivo = (s: string) =>
-  s
-    .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
-    .replace(/^prefeitura( municipal)? de /i, "")
-    .toUpperCase()
-    .replace(/[^A-Z0-9]+/g, "-")
-    .replace(/^-|-$/g, "")
-    .slice(0, 24) || "PREFEITURA";
-const competencia = () => {
-  const d = new Date();
-  return `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, "0")}`;
-};
+const servicoVazio = (): Servico => ({ nome: "", minutos: "30", preco: "" });
+const registroDe = (d: DadosProfissionalInput) => (d.councilNumber ? `CRO${d.councilUf ? `-${d.councilUf}` : ""} ${d.councilNumber}` : "");
 const iniciais = (s: string) =>
   s
     .replace(/^(dr|dra|prof|profa)\.?\s+/i, "")
@@ -97,9 +78,9 @@ const iniciais = (s: string) =>
     .join("") || "?";
 
 /**
- * Primeiro acesso do dono, no mesmo visual das novidades: um palco azul que mostra ao vivo
- * o que a pessoa está preenchendo. Cada passo salva na hora. "Fazer depois" fecha e o
- * assistente volta no próximo login. O passo do SUS só aparece para quem atende SUS.
+ * Primeiro acesso do dono: um palco azul que mostra ao vivo o que a pessoa está
+ * preenchendo. Cada passo salva na hora. "Fazer depois" fecha e o assistente volta no
+ * próximo login.
  */
 export const PrimeiroAcesso: React.FC<{
   status: Status;
@@ -120,20 +101,15 @@ export const PrimeiroAcesso: React.FC<{
     uf: c0?.uf || "",
     endereco: c0?.endereco || "",
   });
-  const [atendeSus, setAtendeSus] = useState(Boolean(c0?.cnes));
   const [criada, setCriada] = useState(!criar);
   const [horas, setHoras] = useState<Horas>(HORAS_PADRAO);
   const jaAtendo = !criar && Boolean(status.feito?.euAtendo);
   const [euAtendo, setEuAtendo] = useState(!jaAtendo);
   const [meus, setMeus] = useState<DadosProfissionalInput>(dadosVazios());
   const [outros, setOutros] = useState<Pessoa[]>([]);
-  const [equipe, setEquipe] = useState<Array<{ nome: string; papel: string; semCns: boolean; eu?: boolean }>>([]);
-  const [servicos, setServicos] = useState<Servico[]>([{ ...servicoVazio(), nome: "Consulta" }]);
+  const [equipe, setEquipe] = useState<Array<{ nome: string; papel: string; eu?: boolean }>>([]);
+  const [servicos, setServicos] = useState<Servico[]>([{ ...servicoVazio(), nome: "Avaliação odontológica" }]);
   const [criados, setCriados] = useState<Criado[]>([]);
-  const [jaComSus, setJaComSus] = useState<Criado[]>([]);
-  const [cnes, setCnes] = useState(c0?.cnes || "");
-  const [prefeituras, setPrefeituras] = useState<string[]>([""]);
-  const [prefsCriadas, setPrefsCriadas] = useState<string[]>([]);
   const [pix, setPix] = useState({ tipo: "cnpj", chave: "", nome: "", cidade: "" });
   const [sinal, setSinal] = useState(false);
   const [valorSinal, setValorSinal] = useState("50");
@@ -141,7 +117,7 @@ export const PrimeiroAcesso: React.FC<{
   const [pixPronto, setPixPronto] = useState(false);
   const topo = useRef<HTMLDivElement | null>(null);
 
-  const passos = useMemo(() => TODOS.filter((p) => p.id !== "sus" || atendeSus), [atendeSus]);
+  const passos = TODOS;
   const atual = passos[Math.min(idx, passos.length - 1)];
   const ultimo = atual.id === "pronto";
   const nomeUsuario = status.usuario?.nome || "";
@@ -150,7 +126,7 @@ export const PrimeiroAcesso: React.FC<{
   const rotulo = useMemo(() => rotuloDoHorario(horas), [horas]);
   const jaTinha = criar ? { profissionais: 0, servicos: 0, pix: false } : { profissionais: 0, servicos: 0, pix: false, ...status.feito };
 
-  // Clínica que já existe: carrega horário, Pix e os serviços que já têm código SUS.
+  // Clínica que já existe: carrega horário e Pix.
   useEffect(() => {
     if (!criada) return;
     api.growth
@@ -167,10 +143,6 @@ export const PrimeiroAcesso: React.FC<{
         if (c.slug) setSlug(String(c.slug));
       })
       .catch(() => undefined);
-    api.growth
-      .clinicServices()
-      .then((r) => setJaComSus(r.services.filter((s) => s.sigtapCode).map((s) => ({ id: s.id, nome: s.name, sigtap: s.sigtapCode }))))
-      .catch(() => undefined);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [criada]);
 
@@ -185,23 +157,10 @@ export const PrimeiroAcesso: React.FC<{
     return () => window.removeEventListener("keydown", esc);
   }, [ultimo, onFechar]);
 
-  // Quem atende SUS já entra com a prefeitura da própria cidade sugerida.
-  useEffect(() => {
-    if (atual.id === "sus" && prefeituras.length === 1 && !prefeituras[0] && clinica.cidade.trim() && !prefsCriadas.length) {
-      setPrefeituras([`Prefeitura de ${clinica.cidade.trim()}`]);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [atual.id]);
-
   function conferirPessoa(d: DadosProfissionalInput, quem: string): string {
-    if (!d.cboCode) return `Escolha a profissão (CBO) ${quem}.`;
-    if (atendeSus && d.cpf && !cpfValido(d.cpf)) return `O CPF ${quem} não confere.`;
-    if (atendeSus && d.cns && !cnsValido(d.cns)) return `O CNS ${quem} não confere.`;
+    if (!d.specialtyKey) return `Escolha a especialidade ${quem}.`;
     return "";
   }
-
-  const dadosParaSalvar = (d: DadosProfissionalInput): Partial<DadosProfissionalInput> =>
-    atendeSus ? d : { cboCode: d.cboCode, professionalRole: d.professionalRole, council: d.council, councilUf: d.councilUf, councilNumber: d.councilNumber };
 
   async function salvarPasso(): Promise<boolean> {
     const id = atual.id;
@@ -214,7 +173,7 @@ export const PrimeiroAcesso: React.FC<{
       }
       const dados = {
         name: clinica.nome.trim(),
-        specialty: clinica.especialidade.trim() || "Clínica",
+        specialty: clinica.especialidade.trim() || "Odontologia",
         whatsapp: clinica.whatsapp.trim(),
         phone: clinica.whatsapp.trim(),
         city: clinica.cidade.trim(),
@@ -222,7 +181,7 @@ export const PrimeiroAcesso: React.FC<{
         address: clinica.endereco.trim(),
       };
       if (!criada) {
-        const r = (await api.growth.createAgencyClinic({ ...dados, depositRequired: false })) as { clinic?: { id: string; slug: string } };
+        const r = (await api.growth.createClinic({ ...dados, depositRequired: false })) as { clinic?: { id: string; slug: string } };
         if (!r.clinic?.id) throw new Error("A clínica não foi criada.");
         setSlug(r.clinic.slug);
         await onTrocarClinica(r.clinic.id);
@@ -256,17 +215,17 @@ export const PrimeiroAcesso: React.FC<{
       }
       const salvos: typeof equipe = [];
       if (euAtendo) {
-        const r = await api.growth.primeiroAcessoEuAtendo({ funcao: meus.professionalRole.trim() || "Profissional", registro: registroDe(meus), cboCode: meus.cboCode });
-        await api.fila.salvarDadosProfissional(r.professionalId, dadosParaSalvar(meus));
-        salvos.push({ nome: nomeUsuario || "Você", papel: meus.professionalRole, semCns: !cnsValido(meus.cns), eu: true });
+        const r = await api.growth.primeiroAcessoEuAtendo({ funcao: meus.professionalRole.trim() || "Cirurgião-dentista", registro: registroDe(meus), specialtyKey: meus.specialtyKey });
+        await api.fila.salvarDadosProfissional(r.professionalId, meus);
+        salvos.push({ nome: nomeUsuario || "Você", papel: meus.professionalRole, eu: true });
         setEuAtendo(false);
       }
       const ficaram: Pessoa[] = [];
       for (const o of extras) {
         try {
-          const r = (await api.growth.createProfessional({ name: o.nome.trim(), role: o.dados.professionalRole.trim() || "Profissional", cboCode: o.dados.cboCode })) as { professional?: { id: string } };
-          if (r.professional?.id) await api.fila.salvarDadosProfissional(r.professional.id, dadosParaSalvar(o.dados));
-          salvos.push({ nome: o.nome.trim(), papel: o.dados.professionalRole, semCns: !cnsValido(o.dados.cns) });
+          const r = (await api.growth.createProfessional({ name: o.nome.trim(), role: o.dados.professionalRole.trim() || "Cirurgião-dentista", specialtyKey: o.dados.specialtyKey })) as { professional?: { id: string } };
+          if (r.professional?.id) await api.fila.salvarDadosProfissional(r.professional.id, o.dados);
+          salvos.push({ nome: o.nome.trim(), papel: o.dados.professionalRole });
         } catch (e) {
           ficaram.push(o);
           setErro(`${o.nome.trim()}: ${erroDe(e)}`);
@@ -289,43 +248,12 @@ export const PrimeiroAcesso: React.FC<{
           name: s.nome.trim(),
           durationMin: Math.max(10, Number(s.minutos) || 30),
           priceCents: centavos(s.preco),
-          category: "Consulta",
-          ...(atendeSus && s.sigtap.code ? { sigtapCode: s.sigtap.code, sigtapName: s.sigtap.name } : {}),
+          category: "Diagnóstico",
         })) as { service?: { id: string } };
-        if (r.service?.id) novos.push({ id: r.service.id, nome: s.nome.trim(), sigtap: atendeSus ? s.sigtap.code : "", sigtapCents: s.sigtap.cents });
+        if (r.service?.id) novos.push({ id: r.service.id, nome: s.nome.trim() });
       }
       setCriados((v) => [...v, ...novos]);
       setServicos([]);
-      return true;
-    }
-
-    if (id === "sus") {
-      const c = cnes.replace(/\D/g, "");
-      if (c.length !== 7) {
-        setErro("O CNES da clínica tem 7 números. Ele vai no cabeçalho do arquivo do BPA.");
-        return false;
-      }
-      await api.sus.saveBpaCnes(c);
-      const nomes = prefeituras.map((p) => p.trim()).filter((p) => p.length >= 2 && !prefsCriadas.includes(p));
-      if (nomes.length) {
-        const vistos = new Set<string>();
-        const itens = [...criados, ...jaComSus].filter((s) => s.sigtap && !vistos.has(s.id) && vistos.add(s.id));
-        if (!itens.length) {
-          setErro("Para a prefeitura pagar, pelo menos um serviço precisa do código SUS. Volte em Serviços e escolha o procedimento.");
-          return false;
-        }
-        for (const nome of nomes) {
-          const r = await api.gestao.createContract({
-            kind: "convenio",
-            clientType: "prefeitura",
-            clientName: nome,
-            title: `SUS · ${nome}`,
-            items: itens.map((s) => ({ serviceId: s.id, unitCents: s.sigtapCents || 0 })),
-          });
-          await api.gestao.setContractStatus(r.contract.id, "ativo");
-          setPrefsCriadas((v) => [...v, nome]);
-        }
-      }
       return true;
     }
 
@@ -379,11 +307,10 @@ export const PrimeiroAcesso: React.FC<{
 
   const totalProf = jaTinha.profissionais + equipe.filter((p) => !(p.eu && jaAtendo)).length;
   const totalServ = jaTinha.servicos + criados.length;
-  const semCns = equipe.filter((p) => p.semCns).length;
   const nomeClinica = clinica.nome.trim() || "Sua clínica";
   const servicosVisiveis = [
-    ...criados.map((s) => ({ nome: s.nome, min: "", preco: "", sus: Boolean(s.sigtap) })),
-    ...servicos.filter((s) => s.nome.trim()).map((s) => ({ nome: s.nome, min: s.minutos, preco: reais(s.preco), sus: atendeSus && Boolean(s.sigtap.code) })),
+    ...criados.map((s) => ({ nome: s.nome, min: "", preco: "" })),
+    ...servicos.filter((s) => s.nome.trim()).map((s) => ({ nome: s.nome, min: s.minutos, preco: reais(s.preco) })),
   ];
   const pessoasVisiveis = [
     ...equipe.map((p) => ({ nome: p.nome, papel: p.papel })),
@@ -395,7 +322,11 @@ export const PrimeiroAcesso: React.FC<{
   const palco = (() => {
     switch (atual.id) {
       case "oi":
-        return <ArteCapa />;
+        return (
+          <div className="pa-arte" aria-hidden="true">
+            <img className="pa-mascote" src="/pulsinho.png" alt="" draggable={false} />
+          </div>
+        );
       case "clinica":
         return (
           <div className="pa-arte" aria-hidden="true">
@@ -422,11 +353,6 @@ export const PrimeiroAcesso: React.FC<{
                   </span>
                 </div>
               </div>
-              {atendeSus && (
-                <span className="pa-selo">
-                  <BadgeCheck size={13} /> Atende SUS
-                </span>
-              )}
             </div>
           </div>
         );
@@ -457,9 +383,8 @@ export const PrimeiroAcesso: React.FC<{
       case "equipe":
         return (
           <div className="pa-arte" aria-hidden="true">
-            {pessoasVisiveis.length ? (
-              <div className="pa-time">
-                {pessoasVisiveis.slice(0, 4).map((p, i) => (
+            <div className="pa-time">
+              {(pessoasVisiveis.length ? pessoasVisiveis : [{ nome: "Dentista", papel: "" }]).slice(0, 4).map((p, i) => (
                   <div key={i} className="pa-time-pessoa" style={{ animationDelay: `${i * 70}ms` }}>
                     <span>{iniciais(p.nome)}</span>
                     <strong>{p.nome}</strong>
@@ -467,14 +392,7 @@ export const PrimeiroAcesso: React.FC<{
                   </div>
                 ))}
                 {pessoasVisiveis.length > 4 && <span className="pa-time-mais">+{pessoasVisiveis.length - 4}</span>}
-              </div>
-            ) : (
-              <div className="pa-fotos">
-                {ESPECIALISTAS.map((e) => (
-                  <img key={e.id} src={e.foto} alt="" draggable={false} />
-                ))}
-              </div>
-            )}
+            </div>
           </div>
         );
       case "servicos":
@@ -484,10 +402,9 @@ export const PrimeiroAcesso: React.FC<{
               <small>{nomeClinica}</small>
               <strong>O que você quer agendar?</strong>
               <ul>
-                {(servicosVisiveis.length ? servicosVisiveis : [{ nome: "Consulta", min: "30", preco: "", sus: false }]).slice(0, 4).map((s, i) => (
+                {(servicosVisiveis.length ? servicosVisiveis : [{ nome: "Avaliação odontológica", min: "30", preco: "" }]).slice(0, 4).map((s, i) => (
                   <li key={i}>
                     <span>{s.nome}</span>
-                    {s.sus && <em>SUS</em>}
                     <small>{[s.min && `${s.min} min`, s.preco].filter(Boolean).join(" · ")}</small>
                   </li>
                 ))}
@@ -495,29 +412,6 @@ export const PrimeiroAcesso: React.FC<{
             </div>
           </div>
         );
-      case "sus": {
-        const nomes = prefeituras.map((p) => p.trim()).filter(Boolean);
-        return (
-          <div className="pa-arte" aria-hidden="true">
-            <div className="pa-arquivos">
-              {(nomes.length ? nomes : ["Prefeitura"]).slice(0, 3).map((n, i) => (
-                <div key={i} className="pa-arquivo" style={{ animationDelay: `${i * 80}ms` }}>
-                  <FileText size={22} strokeWidth={1.7} />
-                  <span>
-                    <strong>{n}</strong>
-                    <small>
-                      BPA-{competencia()}-{slugArquivo(n)}.txt
-                    </small>
-                  </span>
-                </div>
-              ))}
-            </div>
-            <span className="pa-selo is-baixo">
-              <Landmark size={13} /> CNES {cnes.replace(/\D/g, "") || "0000000"}
-            </span>
-          </div>
-        );
-      }
       case "pagamento":
         return (
           <div className="pa-arte" aria-hidden="true">
@@ -535,17 +429,12 @@ export const PrimeiroAcesso: React.FC<{
         return (
           <div className="pa-arte" aria-hidden="true">
             <img className="pa-mascote" src="/pulsinho.png" alt="" draggable={false} />
-            <span className="nv-tag is-a">
+            <span className="pa-tag is-a">
               <Check size={13} /> {totalProf} na equipe
             </span>
-            <span className="nv-tag is-b">
+            <span className="pa-tag is-b">
               <Check size={13} /> {totalServ} serviço{totalServ === 1 ? "" : "s"}
             </span>
-            {atendeSus && (
-              <span className="nv-tag is-c">
-                <Check size={13} /> SUS ligado
-              </span>
-            )}
           </div>
         );
     }
@@ -563,15 +452,12 @@ export const PrimeiroAcesso: React.FC<{
     horario: { titulo: "Quando vocês atendem?", texto: "A agenda online só oferece horário dentro disto. Dá para mudar por profissional depois." },
     equipe: {
       titulo: "Quem atende os pacientes?",
-      texto: atendeSus
-        ? "Cada profissional ganha agenda e ficha própria. CPF e CNS já deixam os atendimentos prontos para o BPA."
-        : "Cada profissional ganha agenda e ficha própria. O login da recepção você cria depois, em Configurações.",
+      texto: "Cada dentista ganha agenda e prontuário próprios. O login da recepção e da auxiliar você cria depois, em Configurações.",
     },
     servicos: {
       titulo: "O que o paciente pode agendar?",
-      texto: atendeSus ? "Comece pelo principal. Se for pelo SUS, escolha o procedimento (SIGTAP): é ele que vai no BPA." : "Comece pelo principal. O resto você completa em Serviços.",
+      texto: "Comece pelo principal. O resto você completa em Serviços.",
     },
-    sus: { titulo: "Quem paga pelo SUS?", texto: "Cada prefeitura vira um contrato e ganha o próprio arquivo do BPA no fim do mês." },
     pagamento: { titulo: "Como o paciente particular paga?", texto: "O Pix cai direto na conta da clínica, sem passar pelo Pulso. Dinheiro e cartão você registra no Financeiro." },
     pronto: { titulo: `${nomeClinica} está no ar!`, texto: "A agenda já recebe paciente pelo link. Quando quiser, ligue o resto." },
   };
@@ -579,7 +465,7 @@ export const PrimeiroAcesso: React.FC<{
   return (
     <div className="pa" role="dialog" aria-modal="true" aria-label="Primeiro acesso" ref={topo}>
       <div className={`pa-caixa is-${atual.id}`}>
-        <div className={`pa-palco nv-palco is-${atual.id === "oi" ? "capa" : atual.id}`}>
+        <div className={`pa-palco is-${atual.id === "oi" ? "capa" : atual.id}`}>
           <ol className="pa-trilha" aria-label={`Passo ${idx + 1} de ${passos.length}`}>
             {passos.map((p, i) => (
               <li key={p.id} className={i < idx ? "is-feito" : i === idx ? "is-agora" : ""}>
@@ -595,7 +481,7 @@ export const PrimeiroAcesso: React.FC<{
 
         <div className="pa-miolo">
           <header className="pa-cabeca">
-            <p className="nv-kicker">{ultimo ? "Tudo certo" : atual.id === "oi" ? (criar ? "Primeiro acesso" : "Falta pouco") : `Passo ${idx} de ${passos.length - 2}`}</p>
+            <p className="pa-kicker">{ultimo ? "Tudo certo" : atual.id === "oi" ? (criar ? "Primeiro acesso" : "Falta pouco") : `Passo ${idx} de ${passos.length - 2}`}</p>
             <h1>{cabeca[atual.id].titulo}</h1>
             <p>{cabeca[atual.id].texto}</p>
           </header>
@@ -621,7 +507,7 @@ export const PrimeiroAcesso: React.FC<{
                   </label>
                   <label className="pa-campo is-cheio">
                     <span>Especialidade</span>
-                    <input className="input" value={clinica.especialidade} maxLength={160} onChange={(e) => setClinica({ ...clinica, especialidade: e.target.value })} placeholder="Ex.: Odontologia e fisioterapia" />
+                    <input className="input" value={clinica.especialidade} maxLength={160} onChange={(e) => setClinica({ ...clinica, especialidade: e.target.value })} placeholder="Ex.: Odontopediatria e ortodontia" />
                   </label>
                   <label className="pa-campo is-cheio">
                     <span>WhatsApp da clínica</span>
@@ -640,11 +526,6 @@ export const PrimeiroAcesso: React.FC<{
                     <input className="input" value={clinica.endereco} maxLength={240} onChange={(e) => setClinica({ ...clinica, endereco: e.target.value })} placeholder="Rua, número, bairro" />
                   </label>
                 </div>
-                <button type="button" role="switch" aria-checked={atendeSus} className={`pa-opcao${atendeSus ? " is-on" : ""}`} onClick={() => setAtendeSus((v) => !v)}>
-                  <i aria-hidden="true" />
-                  <strong>A clínica atende pelo SUS</strong>
-                  <span>Para prefeitura ou consórcio. O Pulso monta o BPA de cada prefeitura sozinho.</span>
-                </button>
               </>
             )}
 
@@ -696,7 +577,7 @@ export const PrimeiroAcesso: React.FC<{
                 {euAtendo && (
                   <section className="pa-pessoa">
                     <h2>{nomeUsuario || "Você"}</h2>
-                    <DadosProfissional idPrefix="pa-eu" value={meus} onChange={setMeus} semSus={!atendeSus} />
+                    <DadosProfissional idPrefix="pa-eu" value={meus} onChange={setMeus} />
                   </section>
                 )}
                 {outros.map((o, i) => (
@@ -707,19 +588,19 @@ export const PrimeiroAcesso: React.FC<{
                         value={o.nome}
                         autoFocus={i === outros.length - 1}
                         maxLength={120}
-                        placeholder="Nome do profissional"
-                        aria-label="Nome do profissional"
+                        placeholder="Nome do dentista"
+                        aria-label="Nome do dentista"
                         onChange={(e) => setOutros(outros.map((x, j) => (j === i ? { ...x, nome: e.target.value } : x)))}
                       />
                       <button type="button" className="pa-tirar" aria-label="Tirar" onClick={() => setOutros(outros.filter((_, j) => j !== i))}>
                         <Trash2 size={15} />
                       </button>
                     </div>
-                    <DadosProfissional idPrefix={`pa-o${i}`} value={o.dados} onChange={(dados) => setOutros(outros.map((x, j) => (j === i ? { ...x, dados } : x)))} semSus={!atendeSus} />
+                    <DadosProfissional idPrefix={`pa-o${i}`} value={o.dados} onChange={(dados) => setOutros(outros.map((x, j) => (j === i ? { ...x, dados } : x)))} />
                   </section>
                 ))}
                 <button type="button" className="pa-mais" onClick={() => setOutros([...outros, { nome: "", dados: dadosVazios() }])}>
-                  <Plus size={15} /> Outro profissional
+                  <Plus size={15} /> Outro dentista
                 </button>
               </>
             )}
@@ -734,7 +615,7 @@ export const PrimeiroAcesso: React.FC<{
                 {servicos.map((s, i) => {
                   const muda = (p: Partial<Servico>) => setServicos(servicos.map((x, j) => (j === i ? { ...x, ...p } : x)));
                   return (
-                    <div key={i} className={`pa-servico${atendeSus ? " is-sus" : ""}`}>
+                    <div key={i} className="pa-servico">
                       <div className="pa-linha is-servico">
                         <input className="input" value={s.nome} maxLength={120} placeholder="Nome do serviço" aria-label="Nome do serviço" onChange={(e) => muda({ nome: e.target.value })} />
                         <label className="pa-mini">
@@ -749,12 +630,6 @@ export const PrimeiroAcesso: React.FC<{
                           <Trash2 size={15} />
                         </button>
                       </div>
-                      {atendeSus && (
-                        <div className="pa-sigtap">
-                          <span>Procedimento SUS (SIGTAP){s.sigtap.code ? `: ${formatSigtap(s.sigtap.code)}` : ", se for pelo SUS"}</span>
-                          <SigtapPicker code={s.sigtap.code} name={s.sigtap.name} onPick={(code, name, cents) => muda({ sigtap: { code, name, cents: cents || 0 } })} />
-                        </div>
-                      )}
                     </div>
                   );
                 })}
@@ -762,43 +637,6 @@ export const PrimeiroAcesso: React.FC<{
                   <Plus size={15} /> Outro serviço
                 </button>
               </div>
-            )}
-
-            {atual.id === "sus" && (
-              <>
-                <div className="pa-form">
-                  <label className="pa-campo is-cheio">
-                    <span>CNES da clínica</span>
-                    <input className="input mono" inputMode="numeric" value={cnes} maxLength={7} placeholder="7 números" onChange={(e) => setCnes(e.target.value.replace(/\D/g, "").slice(0, 7))} />
-                  </label>
-                </div>
-                <div className="pa-linhas">
-                  {prefsCriadas.length > 0 && (
-                    <p className="pa-nota">
-                      <BadgeCheck size={15} /> Contratos criados: {prefsCriadas.join(", ")}.
-                    </p>
-                  )}
-                  {prefeituras.map((p, i) => (
-                    <div key={i} className="pa-linha is-pref">
-                      <input
-                        className="input"
-                        value={p}
-                        maxLength={160}
-                        placeholder="Ex.: Prefeitura de Montes Claros"
-                        aria-label="Prefeitura"
-                        onChange={(e) => setPrefeituras(prefeituras.map((x, j) => (j === i ? e.target.value : x)))}
-                      />
-                      <button type="button" className="pa-tirar" aria-label="Tirar" onClick={() => setPrefeituras(prefeituras.filter((_, j) => j !== i))}>
-                        <Trash2 size={15} />
-                      </button>
-                    </div>
-                  ))}
-                  <button type="button" className="pa-mais" onClick={() => setPrefeituras([...prefeituras, ""])}>
-                    <Plus size={15} /> Outra prefeitura
-                  </button>
-                </div>
-                <p className="pa-nota is-fraca">Os serviços com código SUS entram no contrato de cada prefeitura. Código IBGE e órgão de destino você confere depois, na tela do BPA.</p>
-              </>
             )}
 
             {atual.id === "pagamento" && (
@@ -857,20 +695,6 @@ export const PrimeiroAcesso: React.FC<{
 
             {atual.id === "pronto" && (
               <>
-                {atendeSus && (semCns > 0 || prefsCriadas.length > 0) && (
-                  <ul className="pa-falta">
-                    {semCns > 0 && (
-                      <li>
-                        <CircleAlert size={15} /> {semCns === 1 ? "1 profissional está" : `${semCns} profissionais estão`} sem CNS: os atendimentos ficam fora do BPA até completar.
-                      </li>
-                    )}
-                    {prefsCriadas.length > 0 && (
-                      <li>
-                        <CircleAlert size={15} /> Confira o código IBGE e o órgão de destino {prefsCriadas.length === 1 ? "da prefeitura" : `das ${prefsCriadas.length} prefeituras`} na tela do BPA.
-                      </li>
-                    )}
-                  </ul>
-                )}
                 <div className="pa-proximos">
                   {slug && (
                     <a className="pa-proximo" href={`/c/${slug}`} target="_blank" rel="noreferrer">
@@ -879,25 +703,16 @@ export const PrimeiroAcesso: React.FC<{
                       <ExternalLink size={14} />
                     </a>
                   )}
-                  {atendeSus && (
-                    <button type="button" className="pa-proximo" onClick={() => ir("bpa")}>
-                      <strong>Abrir o BPA</strong>
-                      <span>Dados da remessa e arquivo de cada prefeitura</span>
-                      <ArrowRight size={14} />
-                    </button>
-                  )}
                   <button type="button" className="pa-proximo" onClick={() => ir("configuracoes")}>
                     <strong>Conectar o WhatsApp</strong>
                     <span>E criar o login da recepção e da equipe</span>
                     <ArrowRight size={14} />
                   </button>
-                  {!atendeSus && (
-                    <button type="button" className="pa-proximo" onClick={() => ir("ia")}>
-                      <strong>Ligar a IA</strong>
-                      <span>Atendimento no WhatsApp e assistente do médico</span>
-                      <ArrowRight size={14} />
-                    </button>
-                  )}
+                  <button type="button" className="pa-proximo" onClick={() => ir("ia")}>
+                    <strong>Ligar a IA</strong>
+                    <span>Atendimento no WhatsApp e assistente do dentista</span>
+                    <ArrowRight size={14} />
+                  </button>
                 </div>
                 {!pixPronto && !jaTinha.pix && <p className="pa-nota is-fraca">O Pix ficou para depois: dá para pôr em Configurações quando quiser.</p>}
               </>

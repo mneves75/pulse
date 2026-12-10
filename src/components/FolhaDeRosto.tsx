@@ -1,10 +1,9 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Activity, AlertTriangle, ClipboardList, Droplet, FlaskConical, HeartPulse, MapPin, Pill } from "lucide-react";
+import { Droplet } from "lucide-react";
 import { ProblemasPanel } from "./ProblemasPanel";
 import { ClinicIcon } from "./ClinicStat";
-import { api, type Escuta, type Exame } from "../lib/api";
-import { bodyMarkSummary, type BodyMark } from "./BodyMap";
-import { SPECIALTIES, hasSpecialtyContent, type SpecialtyData, type SpecialtyKey } from "../lib/especialidades";
+import { api, type Exame } from "../lib/api";
+import { hasOdontoContent, type OdontoData } from "../lib/especialidades";
 import { SpecialtySummary } from "./especialidades/SpecialtySummary";
 import { EXAME_STATUS_LABEL } from "./ExamesPanel";
 
@@ -19,55 +18,16 @@ export interface FolhaNote {
   cidCode?: string;
   cidLabel?: string;
   prescription?: Array<{ drug?: string; medication?: string; dosage: string; instructions: string }>;
-  bodyMarks?: BodyMark[];
-  specialtyKey?: SpecialtyKey;
-  specialtyData?: SpecialtyData;
+  specialtyData?: OdontoData;
 }
-
-export interface FolhaAppointment {
-  id: string;
-  startsAt: string;
-  status: string;
-  escuta?: Escuta;
-  risk?: string;
-  professional?: { name?: string };
-  professionalName?: string;
-}
-
-export const RISK_LABEL: Record<string, string> = {
-  vermelho: "Emergência",
-  amarelo: "Prioridade",
-  verde: "Pouco urgente",
-  azul: "Não urgente",
-};
 
 function dataCurta(iso: string) {
   return new Date(iso).toLocaleDateString("pt-BR", { day: "2-digit", month: "short", year: "2-digit" });
 }
 
-function imc(peso?: number | null, altura?: number | null) {
-  if (!peso || !altura) return null;
-  const m = altura / 100;
-  return Math.round((peso / (m * m)) * 10) / 10;
-}
-
-export function escutaPartes(e: Escuta): Array<[string, string]> {
-  const out: Array<[string, string]> = [];
-  if (e.pa) out.push(["PA", `${e.pa} mmHg`]);
-  if (e.fc) out.push(["FC", `${e.fc} bpm`]);
-  if (e.sat) out.push(["SpO₂", `${e.sat}%`]);
-  if (e.temp) out.push(["Temp", `${String(e.temp).replace(".", ",")} °C`]);
-  if (e.fr) out.push(["FR", `${e.fr} irpm`]);
-  if (e.glicemia) out.push(["Glicemia", `${e.glicemia} mg/dL`]);
-  if (e.peso) out.push(["Peso", `${String(e.peso).replace(".", ",")} kg`]);
-  const i = imc(e.peso, e.altura);
-  if (i) out.push(["IMC", String(i).replace(".", ",")]);
-  return out;
-}
-
 /**
  * Folha de rosto: o resumo que o profissional ve antes de atender.
- * Alergias, problemas ativos (CIDs), remedios, ultima escuta, exames, regioes do corpo e ultimos atendimentos.
+ * Alergias, problemas ativos (CIDs), remedios, exames, odontograma atual e ultimos atendimentos.
  */
 export const FolhaDeRosto: React.FC<{
   patientId: string;
@@ -75,11 +35,10 @@ export const FolhaDeRosto: React.FC<{
   medications?: string;
   bloodType?: string;
   notes: FolhaNote[];
-  appointments: FolhaAppointment[];
   onOpenTab: (tab: "prontuario" | "exames") => void;
-  /** Quem atende marca resolvido/voltou; enfermagem só vê. */
+  /** Quem atende marca resolvido/voltou; a auxiliar só vê. */
   canEditProblems?: boolean;
-}> = ({ patientId, allergies, medications, bloodType, notes, appointments, onOpenTab, canEditProblems = false }) => {
+}> = ({ patientId, allergies, medications, bloodType, notes, onOpenTab, canEditProblems = false }) => {
   const [exams, setExams] = useState<Exame[]>([]);
   useEffect(() => {
     api.fila
@@ -104,25 +63,8 @@ export const FolhaDeRosto: React.FC<{
     return out.slice(0, 8);
   }, [sorted]);
 
-  const ultimaEscuta = useMemo(() => {
-    const withEscuta = appointments
-      .filter((a) => a.escuta && Object.keys(a.escuta).length > 0 && escutaPartes(a.escuta).length + (a.escuta.queixa ? 1 : 0) > 0)
-      .sort((a, b) => b.startsAt.localeCompare(a.startsAt));
-    return withEscuta[0] || null;
-  }, [appointments]);
-
-  const regioes = useMemo(() => {
-    const map = new Map<string, BodyMark & { date: string; times: number }>();
-    for (const n of sorted) {
-      for (const m of n.bodyMarks || []) {
-        const key = `${m.view}:${m.region}:${m.kind}`;
-        const cur = map.get(key);
-        if (cur) cur.times += 1;
-        else map.set(key, { ...m, date: n.createdAt, times: 1 });
-      }
-    }
-    return [...map.values()].slice(0, 8);
-  }, [sorted]);
+  // Odontograma atual: a evolução mais recente que tem dente marcado ou anamnese.
+  const ultimoOdonto = useMemo(() => sorted.find((n) => hasOdontoContent(n.specialtyData)) || null, [sorted]);
 
   const realAllergy = allergies && !/^(nenhum|nega|nkda|sem alerg)/i.test(allergies.trim()) ? allergies : "";
   const examesAbertos = exams.filter((e) => e.status !== "entregue");
@@ -172,32 +114,6 @@ export const FolhaDeRosto: React.FC<{
 
       <section className="fr-card">
         <header>
-          <ClinicIcon name="thermometer" tone="agua" size={34} /> Última escuta inicial
-          {ultimaEscuta?.risk && <span className={`fr-risk r-${ultimaEscuta.risk}`}>{RISK_LABEL[ultimaEscuta.risk]}</span>}
-        </header>
-        {!ultimaEscuta?.escuta ? (
-          <p className="fr-empty">Sem sinais vitais registrados.</p>
-        ) : (
-          <>
-            <div className="fr-vitals">
-              {escutaPartes(ultimaEscuta.escuta).map(([k, v]) => (
-                <div key={k} className="fr-vital">
-                  <span>{k}</span>
-                  <strong>{v}</strong>
-                </div>
-              ))}
-            </div>
-            {ultimaEscuta.escuta.queixa && <p className="fr-sub">“{ultimaEscuta.escuta.queixa}”</p>}
-            <p className="fr-meta-line">
-              {dataCurta(ultimaEscuta.startsAt)}
-              {ultimaEscuta.escuta.por ? ` · ${ultimaEscuta.escuta.por}` : ""}
-            </p>
-          </>
-        )}
-      </section>
-
-      <section className="fr-card">
-        <header>
           <ClinicIcon name="flask" tone="agua" size={34} /> Exames
           <button type="button" className="fr-link" onClick={() => onOpenTab("exames")}>
             ver todos
@@ -218,60 +134,23 @@ export const FolhaDeRosto: React.FC<{
         )}
       </section>
 
-      {(() => {
-        // Visão compartilhada multidisciplinar (PEC): último resumo de cada especialidade que atendeu este paciente.
-        const bySpec = new Map<SpecialtyKey, FolhaNote>();
-        for (const n of sorted) {
-          const k: SpecialtyKey = n.specialtyKey || "geral";
-          if (!bySpec.has(k)) bySpec.set(k, n);
-        }
-        const entries = Array.from(bySpec.entries());
-        if (entries.length === 0) return null;
-        return (
-          <section className="fr-card">
-            <header>
-              <ClinicIcon name="person" tone="azul" size={34} /> Resumo compartilhado entre especialidades
-              <button type="button" className="fr-link" onClick={() => onOpenTab("prontuario")}>
-                ir ao prontuário
-              </button>
-            </header>
-            <div className="fr-multi-grid">
-              {entries.map(([k, n]) => {
-                const meta = SPECIALTIES[k] || SPECIALTIES.geral;
-                return (
-                  <div key={k} className="fr-multi-item">
-                    <div className="fr-multi-head">
-                      <strong>{meta.label} ({meta.council})</strong>
-                      <span>{dataCurta(n.createdAt)}{n.professionalName ? ` · ${n.professionalName}` : ""}</span>
-                    </div>
-                    {n.assessment && <p className="fr-sub" style={{ margin: 0 }}><strong>Avaliação:</strong> {n.assessment}</p>}
-                    {n.plan && <p className="fr-sub" style={{ margin: 0 }}><strong>Conduta:</strong> {n.plan}</p>}
-                    {hasSpecialtyContent(k, n.specialtyData) && (
-                      <SpecialtySummary specialtyKey={k} specialtyData={n.specialtyData} />
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          </section>
-        );
-      })()}
-
       <section className="fr-card">
         <header>
-          <ClinicIcon name="person" tone="menta" size={34} /> Regiões do corpo
+          <ClinicIcon name="tooth" tone="menta" size={34} /> Odontograma atual
+          <button type="button" className="fr-link" onClick={() => onOpenTab("prontuario")}>
+            ir ao prontuário
+          </button>
         </header>
-        {regioes.length === 0 ? (
-          <p className="fr-empty">Nada marcado no mapa do corpo.</p>
+        {!ultimoOdonto ? (
+          <p className="fr-empty">Nenhum dente marcado ainda.</p>
         ) : (
-          <ul className="fr-list">
-            {regioes.map((m) => (
-              <li key={`${m.view}:${m.region}:${m.kind}`}>
-                <span className={`p360-mark-chip k-${m.kind}`}>{bodyMarkSummary(m)}</span>
-                <span className="fr-meta">{m.times > 1 ? `${m.times}×` : dataCurta(m.date)}</span>
-              </li>
-            ))}
-          </ul>
+          <>
+            <SpecialtySummary specialtyData={ultimoOdonto.specialtyData} />
+            <p className="fr-meta-line">
+              {dataCurta(ultimoOdonto.createdAt)}
+              {ultimoOdonto.professionalName ? ` · ${ultimoOdonto.professionalName}` : ""}
+            </p>
+          </>
         )}
       </section>
 
@@ -294,7 +173,7 @@ export const FolhaDeRosto: React.FC<{
                     {n.professionalName || "Profissional"}
                     {n.cidCode && <span className="fr-code">{n.cidCode}</span>}
                   </div>
-                  <p>{n.assessment || n.subjective || n.plan || "Evolução sem texto (só mapa ou receita)."}</p>
+                  <p>{n.assessment || n.subjective || n.plan || "Evolução sem texto (só odontograma ou receita)."}</p>
                 </div>
               </li>
             ))}

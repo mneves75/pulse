@@ -18,7 +18,6 @@ import {
 } from "lucide-react";
 import {
   api,
-  formatCompetencia,
   formatCurrency,
   formatCurrencyReais,
   formatNumberBr,
@@ -330,7 +329,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const clinic = overview?.clinic || ctx.clinic;
   const kpis = overview?.kpis;
   const today = overview?.today;
-  const sus = overview?.susSummary;
   const series = customSeries || overview?.series14d || [];
   const actions = overview?.immediateActions || [];
   const funnel = overview?.funnel || [];
@@ -393,7 +391,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const weekStrip = useMemo(() => buildWeekStrip(today?.date), [today?.date]);
   const avgTicket = 440;
   const savedPerYear = Math.round(noShowsPerMonth * avgTicket * 0.75 * 12);
-  const susChanges = (sus?.revokedCount || 0) + (sus?.priceChangesCount || 0);
   const funnelMax = useMemo(
     () => Math.max(1, ...funnel.map((f) => f.estimatedValueCents || 0)),
     [funnel],
@@ -403,7 +400,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     return (
       <div className="bento-card" style={{ padding: 32 }}>
         <h2 className="panel-title">Carregando Raio-X do dia...</h2>
-        <p className="page-sub">Sincronizando caixa, agenda e inteligência DATASUS.</p>
+        <p className="page-sub">Sincronizando caixa e agenda.</p>
       </div>
     );
   }
@@ -468,13 +465,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               onClick={() => navigate(adminPathFor("financeiro"))}
             />
             <ClinicStat
-              icon="hospital"
+              icon="clipboard"
               tone="lilas"
-              label={`Mudanças na tabela SUS ${sus?.latestCompetencia ? formatCompetencia(sus.latestCompetencia) : ""}`}
-              value={formatNumberBr(susChanges)}
-              sub={`${sus?.revokedCount || 0} revogados · ${sus?.priceChangesCount || 0} reajustes`}
-              badge={`+${sus?.newCount || 0} novos`}
-              onClick={() => navigate(adminPathFor("sus"))}
+              label="Planos de tratamento parados"
+              value={formatNumberBr(kpis.moneyAtRiskBreakdown.stalledProposals.count)}
+              sub={`${formatCurrency(kpis.moneyAtRiskBreakdown.stalledProposals.cents)} esperando resposta`}
+              onClick={() => navigate(adminPathFor("radar"))}
             />
           </div>
 
@@ -670,7 +666,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               <div className="bento-doctor-meta">
                 <span className="bento-delta is-lime">Blindagem Pix</span>
                 <h3 className="bento-doctor-name">{clinic?.name || "Clínica Ativa"}</h3>
-                <span className="bento-doctor-spec">{clinic?.specialty || "Clínica Médica"}</span>
+                <span className="bento-doctor-spec">{clinic?.specialty || "Odontologia"}</span>
               </div>
             </div>
 
