@@ -31,6 +31,7 @@ import {
   Volume2,
   X,
 } from "lucide-react";
+import { Tabs, TabsList, TabsTab } from "@ui-sdk/react/tabs";
 import {
   ApiError,
   api,
@@ -862,7 +863,6 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
       {/* Cabecalho enxuto + acoes de comando */}
       <header className="ag-header">
         <div className="ag-header-left">
-          <span className="eyebrow">{consultorio ? (initialProfessionalId ? "Consultório · Minha agenda" : "Agenda do dia") : "Operação diária · Agenda Blindada"}</span>
           <h1 className="page-title">
             {viewMode === "day"
               ? formatDayHeadline(selectedDate, todayStr)
@@ -877,21 +877,11 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
               <span className="mono">{waitingRoom.inProgressCount}</span> em consulta
             </p>
           ) : (
-          <p className="ag-subline">
-            <span className="mono">{metrics.totalActive}</span> atendimento(s) ·{" "}
-            <strong className="ag-ok-txt mono">{metrics.shieldPct}% blindados</strong> (
-            <span className="mono">{formatCurrency(metrics.pixPaidCents)}</span> em sinal Pix)
-            {metrics.riskCount > 0 && (
-              <>
-                {" "}
-                ·{" "}
-                <span className="ag-risk-txt">
-                  <strong className="mono">{metrics.riskCount}</strong> em risco de falta (
-                  <span className="mono">{formatCurrency(metrics.pixPendingCents)}</span> pendente)
-                </span>
-              </>
-            )}
-          </p>
+            <p className="ag-subline">
+              <span className="mono">{metrics.totalActive}</span> atendimento(s) ·{" "}
+              <strong className="ag-ok-txt mono">{metrics.shieldPct}% blindados</strong> (
+              <span className="mono">{formatCurrency(metrics.pixPaidCents)}</span> em sinal Pix)
+            </p>
           )}
         </div>
 
@@ -962,6 +952,108 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
         </div>
       )}
 
+      {/* ================= BARRA DE CONTROLE DA GRADE ================= */}
+      <section className="ag-toolbar" aria-label="Controles da agenda">
+        <div className="ag-toolbar-group">
+          <div className="ag-nav-cluster">
+            <button
+              type="button"
+              className="ag-icon-btn"
+              onClick={() => handleStepDate(-1)}
+              aria-label={viewMode === "day" ? "Dia anterior" : viewMode === "month" ? "Mês anterior" : "Semana anterior"}
+            >
+              <ChevronLeft size={18} />
+            </button>
+            <button
+              type="button"
+              className="ag-today-btn"
+              onClick={() => setSelectedDate(todayStr)}
+            >
+              Hoje
+            </button>
+            <button
+              type="button"
+              className="ag-icon-btn"
+              onClick={() => handleStepDate(1)}
+              aria-label={viewMode === "day" ? "Próximo dia" : viewMode === "month" ? "Próximo mês" : "Próxima semana"}
+            >
+              <ChevronRight size={18} />
+            </button>
+          </div>
+
+          <input
+            type="date"
+            className="ag-date-input mono"
+            value={selectedDate}
+            onChange={(e) => {
+              if (e.target.value) setSelectedDate(e.target.value);
+            }}
+            aria-label="Escolher data da agenda"
+          />
+
+          <Tabs value={viewMode} onValueChange={(v) => v && setViewMode(v as ViewMode)}>
+            <TabsList className="ag-segmented" aria-label="Modo de visualização">
+              <TabsTab value="day" className={`ag-seg-btn ${viewMode === "day" ? "is-active" : ""}`}>
+                Dia
+              </TabsTab>
+              <TabsTab value="week" className={`ag-seg-btn ${viewMode === "week" ? "is-active" : ""}`}>
+                Semana
+              </TabsTab>
+              <TabsTab value="month" className={`ag-seg-btn ${viewMode === "month" ? "is-active" : ""}`}>
+                Mês
+              </TabsTab>
+            </TabsList>
+          </Tabs>
+        </div>
+
+        <div className="ag-toolbar-group ag-toolbar-filters">
+          <div className="ag-search-wrap">
+            <Search size={15} className="ag-search-icon" />
+            <input
+              type="search"
+              className="ag-search-input"
+              placeholder="Buscar paciente ou procedimento..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+            />
+          </div>
+
+          <select
+            className="ag-select"
+            value={selectedProfId}
+            onChange={(e) => setSelectedProfId(e.target.value)}
+            aria-label="Filtrar por profissional"
+          >
+            <option value="all">Todos os profissionais ({professionals.length})</option>
+            {professionals.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+
+          <div className="ag-filter-chips">
+            {[
+              { id: "all", label: "Todos" },
+              { id: "risk", label: `Risco (${metrics.riskCount})` },
+              { id: "pending_pix", label: `Pix pendente (${metrics.pixPendingCount})` },
+              { id: "waiting", label: "Na clínica" },
+            ]
+              .filter((chip) => !consultorio || chip.id === "all" || chip.id === "waiting")
+              .map((chip) => (
+              <button
+                key={chip.id}
+                type="button"
+                className={`ag-chip ${quickFilter === chip.id ? "is-active" : ""}`}
+                onClick={() => setQuickFilter(chip.id as QuickFilter)}
+              >
+                {chip.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      </section>
+
       {/* ================= FAIXA DE SALA DE ESPERA AO VIVO ================= */}
       <section className="panel ag-waiting-panel" aria-label="Sala de espera ao vivo">
         <div className="ag-waiting-head">
@@ -993,7 +1085,11 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
           </button>
         </div>
 
-        {waitingRoom.ordered.length === 0 ? (
+        {loading && !agendaData ? (
+          <div className="ag-waiting-empty" aria-busy="true">
+            <span className="sk sk-line w-48" />
+          </div>
+        ) : waitingRoom.ordered.length === 0 ? (
           <div className="ag-waiting-empty">
             <Clock size={18} strokeWidth={1.8} />
             <span>
@@ -1170,124 +1266,6 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
         )}
       </section>
 
-      {/* ================= BARRA DE CONTROLE DA GRADE ================= */}
-      <section className="ag-toolbar" aria-label="Controles da agenda">
-        <div className="ag-toolbar-group">
-          <div className="ag-nav-cluster">
-            <button
-              type="button"
-              className="ag-icon-btn"
-              onClick={() => handleStepDate(-1)}
-              aria-label={viewMode === "day" ? "Dia anterior" : viewMode === "month" ? "Mês anterior" : "Semana anterior"}
-            >
-              <ChevronLeft size={18} />
-            </button>
-            <button
-              type="button"
-              className="ag-today-btn"
-              onClick={() => setSelectedDate(todayStr)}
-            >
-              Hoje
-            </button>
-            <button
-              type="button"
-              className="ag-icon-btn"
-              onClick={() => handleStepDate(1)}
-              aria-label={viewMode === "day" ? "Próximo dia" : viewMode === "month" ? "Próximo mês" : "Próxima semana"}
-            >
-              <ChevronRight size={18} />
-            </button>
-          </div>
-
-          <input
-            type="date"
-            className="ag-date-input mono"
-            value={selectedDate}
-            onChange={(e) => {
-              if (e.target.value) setSelectedDate(e.target.value);
-            }}
-            aria-label="Escolher data da agenda"
-          />
-
-          <div className="ag-segmented" role="tablist" aria-label="Modo de visualização">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={viewMode === "day"}
-              className={`ag-seg-btn ${viewMode === "day" ? "is-active" : ""}`}
-              onClick={() => setViewMode("day")}
-            >
-              Dia
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={viewMode === "week"}
-              className={`ag-seg-btn ${viewMode === "week" ? "is-active" : ""}`}
-              onClick={() => setViewMode("week")}
-            >
-              Semana
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={viewMode === "month"}
-              className={`ag-seg-btn ${viewMode === "month" ? "is-active" : ""}`}
-              onClick={() => setViewMode("month")}
-            >
-              Mês
-            </button>
-          </div>
-        </div>
-
-        <div className="ag-toolbar-group ag-toolbar-filters">
-          <div className="ag-search-wrap">
-            <Search size={15} className="ag-search-icon" />
-            <input
-              type="search"
-              className="ag-search-input"
-              placeholder="Buscar paciente ou procedimento..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-            />
-          </div>
-
-          <select
-            className="ag-select"
-            value={selectedProfId}
-            onChange={(e) => setSelectedProfId(e.target.value)}
-            aria-label="Filtrar por profissional"
-          >
-            <option value="all">Todos os profissionais ({professionals.length})</option>
-            {professionals.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </select>
-
-          <div className="ag-filter-chips">
-            {[
-              { id: "all", label: "Todos" },
-              { id: "risk", label: `Risco (${metrics.riskCount})` },
-              { id: "pending_pix", label: `Pix pendente (${metrics.pixPendingCount})` },
-              { id: "waiting", label: "Na clínica" },
-            ]
-              .filter((chip) => !consultorio || chip.id === "all" || chip.id === "waiting")
-              .map((chip) => (
-              <button
-                key={chip.id}
-                type="button"
-                className={`ag-chip ${quickFilter === chip.id ? "is-active" : ""}`}
-                onClick={() => setQuickFilter(chip.id as QuickFilter)}
-              >
-                {chip.label}
-              </button>
-            ))}
-          </div>
-        </div>
-      </section>
-
       {/* ================= ESTRUTURA DOMINANTE: GRADE HORARIA DIA / SEMANA ================= */}
       {loading && !agendaData ? (
         <div className="panel ag-loading-state">
@@ -1378,12 +1356,7 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
                                 })
                               }
                               aria-label={`Novo encaixe com ${prof.name} às ${slotTime}`}
-                            >
-                              <span className="ag-slot-hint">
-                                <Plus size={13} />
-                                {slotTime}
-                              </span>
-                            </button>
+                            />
                           );
                         })}
 
@@ -1707,7 +1680,7 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
           <aside className="ag-drawer">
             <div className="ag-drawer-head">
               <div>
-                <span className="eyebrow">
+                <p className="ag-drawer-kicker">
                   {drawerMode === "detail"
                     ? activeAppointment?.kind === "block"
                       ? "Bloqueio de agenda"
@@ -1715,7 +1688,7 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
                     : drawerMode === "block"
                       ? "Travar agenda"
                       : "Agendamento manual"}
-                </span>
+                </p>
                 <h2 className="ag-drawer-title">
                   {drawerMode === "detail"
                     ? activeAppointment?.kind === "block"
@@ -2159,7 +2132,7 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
                           className="ag-pix-qr"
                         />
                         <div className="ag-pix-info">
-                          <span className="eyebrow">Sinal Pix gerado</span>
+                          <span className="ag-section-label">Sinal Pix gerado</span>
                           <strong className="mono">
                             {formatCurrency(createdResult.appointment.depositCents)}
                           </strong>
@@ -2356,7 +2329,7 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
 
                       {!isBlock && !consultorio && (
                         <div className="ag-detail-section">
-                          <span className="eyebrow">Fluxo de atendimento (1 clique)</span>
+                          <h3 className="ag-section-label">Fluxo de atendimento</h3>
                           <div className="ag-action-grid">
                             {appt.status !== "waiting" &&
                               appt.status !== "called" &&
@@ -2458,7 +2431,7 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
 
                       {!isBlock && !consultorio && (
                         <div className="ag-detail-section">
-                          <span className="eyebrow">Comunicação & Portal do Paciente</span>
+                          <h3 className="ag-section-label">Comunicação e portal do paciente</h3>
                           <div className="ag-link-row">
                             {appt.whatsappConfirmUrl && (
                               <a
@@ -2509,7 +2482,7 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
 
                       <div className="ag-detail-section">
                         <div className="ag-field-row-head">
-                          <span className="eyebrow">Ajustar horário / reagendar</span>
+                          <h3 className="ag-section-label">Ajustar horário</h3>
                           <button
                             type="button"
                             className="ag-text-btn"

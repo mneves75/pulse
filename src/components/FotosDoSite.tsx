@@ -2,7 +2,6 @@ import React, { useEffect, useRef, useState } from "react";
 import { Camera, ImagePlus, Trash } from "lucide-react";
 import { api, type FotosDaClinica } from "../lib/api";
 import { fileToBase64 } from "./ExamesPanel";
-import "../styles/fotos-site.css";
 
 type Alvo = "logo" | "capa" | "galeria" | "profissional";
 

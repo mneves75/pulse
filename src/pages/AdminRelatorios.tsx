@@ -4,7 +4,6 @@ import type { ClinicIconName } from "../lib/clinic-icons";
 import { ChevronLeft, ChevronRight, FileDown, FileText, LoaderCircle } from "lucide-react";
 import { api, ApiError, formatCurrency, type AdminContextResponse, type MonthReport } from "../lib/api";
 import { compare, openMonthReport } from "../lib/relatorio-executivo";
-import "../styles/relatorios.css";
 
 const thisMonth = () => new Date(Date.now() - 3 * 3600 * 1000).toISOString().slice(0, 7);
 function shift(month: string, n: number) {
@@ -190,6 +189,18 @@ export const AdminRelatorios: React.FC<{ context: AdminContextResponse }> = ({ c
         <p className="rel-alert" role="alert">
           {err}
         </p>
+      )}
+
+      {!s && !err && (
+        <div className="rel-section" aria-busy="true" style={{ display: "grid", gap: 16 }}>
+          <div className="rel-kpis">
+            <div className="sk sk-card" />
+            <div className="sk sk-card" />
+            <div className="sk sk-card" />
+            <div className="sk sk-card" />
+          </div>
+          <div className="sk" style={{ height: 180 }} />
+        </div>
       )}
 
       {s && p && data && (

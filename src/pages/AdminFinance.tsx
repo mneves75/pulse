@@ -86,11 +86,8 @@ export const AdminFinance: React.FC<{
   const loadFinance = useCallback(async () => {
     setLoading(true);
     try {
-      api.growth
-        .financePainel()
-        .then(setPainel)
-        .catch(() => setPainel(null));
-      const [sumRes, txRes] = await Promise.all([
+      const [painelRes, sumRes, txRes] = await Promise.all([
+        api.growth.financePainel().catch(() => null),
         api.growth.getFinanceSummary(),
         api.growth.listTransactions({
           kind: kindFilter || undefined,
@@ -98,6 +95,7 @@ export const AdminFinance: React.FC<{
           limit: 500,
         }),
       ]);
+      setPainel(painelRes);
       setSummary((sumRes.summary as FinanceSummary) || null);
       setTxs((txRes.transactions as FinanceTx[]) || []);
     } finally {
@@ -192,32 +190,39 @@ export const AdminFinance: React.FC<{
   };
 
   return (
-    <div style={{ display: "grid", gap: 18 }}>
+    <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 18, minWidth: 0 }}>
       <div className="page-head">
         <div>
           <h1 className="page-title">Financeiro</h1>
-          <p className="page-sub">Quanto entrou, quanto sobrou, o que falta receber e quem pagou por último.</p>
         </div>
         <div className="page-actions">
-          <button type="button" className="btn btn-secondary" onClick={loadFinance}>
-            <RefreshCw size={15} /> Atualizar
+          <button type="button" className="btn btn-secondary btn-sm" onClick={loadFinance}>
+            <RefreshCw size={15} aria-hidden="true" /> Atualizar
           </button>
         </div>
       </div>
 
-      {painel && <FinancePainelView p={painel} repasseCents={summary?.totalPayoutCents} />}
-
-      {notice && (
-        <div className={`fin-notice is-${notice.tone}`} role={notice.tone === "err" ? "alert" : "status"}>
-          <span>{notice.text}</span>
-          <button type="button" className="btn btn-ghost btn-sm" onClick={() => setNotice(null)} aria-label="Fechar aviso">
-            ×
-          </button>
+      {!painel ? (
+        <div className="fp" aria-busy="true" style={{ display: "grid", gap: 18 }}>
+          <div className="fp-saldos" style={{ minHeight: 96 }} />
+          <div className="sk" style={{ height: 420 }} />
+          <div className="sk" style={{ height: 320 }} />
         </div>
-      )}
+      ) : (
+        <>
+          <FinancePainelView p={painel} repasseCents={summary?.totalPayoutCents} />
 
-      <div className="split-8-4">
-        <div style={{ display: "grid", gap: 14 }}>
+          {notice && (
+            <div className={`fin-notice is-${notice.tone}`} role={notice.tone === "err" ? "alert" : "status"}>
+              <span>{notice.text}</span>
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => setNotice(null)} aria-label="Fechar aviso">
+                ×
+              </button>
+            </div>
+          )}
+
+          <div className="split-8-4">
+        <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 14, minWidth: 0 }}>
           <form
             className="panel inline-form-grid fin-entry"
             onSubmit={handleCreateTx}
@@ -282,7 +287,7 @@ export const AdminFinance: React.FC<{
           <div className="data-table-wrap">
             <div className="fin-table-head">
               <strong>Extrato <span className="fin-count">{txs.length}</span></strong>
-              <div style={{ display: "flex", gap: 8 }}>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", maxWidth: "100%" }}>
                 <select
                   className="select"
                   style={{ width: "auto" }}
@@ -465,7 +470,7 @@ export const AdminFinance: React.FC<{
                 rows={3}
                 readOnly
                 value={pixResult.pix.payload}
-                style={{ fontSize: 11 }}
+                style={{ fontSize: 12 }}
               />
               <button type="button" className="btn btn-secondary" style={{ width: "100%" }} onClick={handleCopyPix}>
                 {copiedPix ? <Check size={14} /> : <Copy size={14} />}
@@ -524,6 +529,8 @@ export const AdminFinance: React.FC<{
             </div>
           </div>
         </div>
+      )}
+        </>
       )}
     </div>
   );

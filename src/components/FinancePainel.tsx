@@ -1,9 +1,7 @@
 import React, { useState } from "react";
-import { ArrowDownRight, ArrowUpRight } from "lucide-react";
 import { ClinicIcon, ClinicStat, type ClinicTone } from "./ClinicStat";
 import type { ClinicIconName } from "../lib/clinic-icons";
 import { formatCurrency, type FinancePainel as Painel } from "../lib/api";
-import "../styles/finance-painel.css";
 
 const MES_CURTO = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
 const METODO: Record<string, string> = {
@@ -27,8 +25,8 @@ const Chip: React.FC<{ v: number | null; inverso?: boolean }> = ({ v, inverso })
   if (v === null) return <span className="fp-chip is-neutro">novo</span>;
   const bom = inverso ? v <= 0 : v >= 0;
   return (
-    <span className={`fp-chip ${bom ? "is-bom" : "is-ruim"}`}>
-      {v >= 0 ? <ArrowUpRight size={12} /> : <ArrowDownRight size={12} />}
+    <span className={`fp-chip ${bom ? "is-bom" : "is-ruim"} num`}>
+      {v > 0 ? "+" : v < 0 ? "−" : ""}
       {Math.abs(v).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%
     </span>
   );
@@ -51,8 +49,6 @@ export const FinancePainelView: React.FC<{ p: Painel; repasseCents?: number }> =
   const sel = p.meses[foco];
   const dia = Number(p.hoje.slice(8, 10));
   const ring = p.previstoMes.previstoCents > 0 ? p.previstoMes.recebidoCents / p.previstoMes.previstoCents : 0;
-  const R = 52;
-  const C = 2 * Math.PI * R;
   const totMet = p.metodos.reduce((n, m) => n + m.cents, 0) || 1;
   const pacMax = Math.max(1, p.mesAteHoje.pacientes, p.mesmoPeriodoAnterior.pacientes);
   const resultadoAno = p.meses.reduce((n, m) => n + m.receitaCents - m.despesaCents, 0);
@@ -128,20 +124,18 @@ export const FinancePainelView: React.FC<{ p: Painel; repasseCents?: number }> =
 
         <div className="fp-lado">
           <section className="fp-card fp-anel" aria-label="Previsto do mês">
-            <div className="fp-anel-svg">
-              <svg viewBox="0 0 120 120" width="132" height="132" aria-hidden="true">
-                <circle cx="60" cy="60" r={R} className="fp-anel-bg" />
-                <circle cx="60" cy="60" r={R} className="fp-anel-fg" strokeDasharray={`${C * Math.min(1, ring)} ${C}`} transform="rotate(-90 60 60)" />
-              </svg>
-              <span>
-                <strong>{Math.round(ring * 100)}%</strong>
-                <small>recebido</small>
+            <div className="fp-anel-stat">
+              <strong className="num">{Math.round(ring * 100)}%</strong>
+              <small>recebido do previsto</small>
+              <span className="cstat-bar" aria-hidden="true">
+                <span style={{ width: `${Math.min(100, Math.round(ring * 100))}%` }} />
               </span>
             </div>
             <div className="fp-anel-txt">
               <h2>Previsto do mês</h2>
               <p>
-                Entrou <strong>{formatCurrency(p.previstoMes.recebidoCents)}</strong> de {formatCurrency(p.previstoMes.previstoCents)} esperados até o fim de{" "}
+                Entrou <strong className="num">{formatCurrency(p.previstoMes.recebidoCents)}</strong> de{" "}
+                <span className="num">{formatCurrency(p.previstoMes.previstoCents)}</span> esperados até o fim de{" "}
                 {nomeMes(p.mes)}.
               </p>
             </div>

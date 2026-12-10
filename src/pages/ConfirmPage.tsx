@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   CircleExclamationPoint,
   ArrowLeft,
-  ArrowRight,
   Calendar,
   CalendarClock,
   CalendarPlus,
@@ -456,7 +455,6 @@ export const ConfirmPage: React.FC<ConfirmPageProps> = ({ token }) => {
             <p className="cl-pt-sub">{error || "Não encontramos esta consulta."}</p>
             <button type="button" className="cl-cta" onClick={() => navigate("/")}>
               <span>Ir para a página da clínica</span>
-              <ArrowRight size={18} />
             </button>
           </div>
         </div>
@@ -511,7 +509,6 @@ export const ConfirmPage: React.FC<ConfirmPageProps> = ({ token }) => {
       <main className="cl-pt-wrap">
         <section className="cl-pt-hero">
           <div className="cl-pt-hero-text">
-            <p className="cl-pt-eyebrow">Confirmação self-service</p>
             <h1 className="cl-pt-title">Olá, {firstName}.</h1>
             <p className="cl-pt-sub">
               {isCancelled
@@ -746,7 +743,6 @@ export const ConfirmPage: React.FC<ConfirmPageProps> = ({ token }) => {
                         }}
                       >
                         <span>+10 dias</span>
-                        <ArrowRight size={15} />
                       </button>
                     </div>
                   </div>
@@ -925,7 +921,6 @@ export const ConfirmPage: React.FC<ConfirmPageProps> = ({ token }) => {
                   }}
                 >
                   <div>
-                    <p className="cl-pt-eyebrow">Sinal anti-falta</p>
                     <h2 className="cl-pt-sec-title mono">
                       {formatCurrency(appointment.depositCents)}
                     </h2>
@@ -1018,9 +1013,8 @@ export const ConfirmPage: React.FC<ConfirmPageProps> = ({ token }) => {
 
             <section className="cl-pt-sheet" aria-label="Ações úteis para sua consulta">
               <div>
-                <p className="cl-pt-eyebrow">Antes da consulta</p>
                 <h2 className="cl-pt-sec-title" style={{ fontSize: "var(--fs-md)" }}>
-                  Deixe tudo pronto
+                  Antes da consulta: deixe tudo pronto
                 </h2>
               </div>
 
@@ -1046,7 +1040,6 @@ export const ConfirmPage: React.FC<ConfirmPageProps> = ({ token }) => {
                         </span>
                       </span>
                     </span>
-                    <ArrowRight size={17} />
                   </button>
                 )}
 
@@ -1061,7 +1054,6 @@ export const ConfirmPage: React.FC<ConfirmPageProps> = ({ token }) => {
                         </span>
                       </span>
                     </span>
-                    <ArrowRight size={17} />
                   </a>
                 )}
 

@@ -259,11 +259,10 @@ export function SectorCentral({
     <div className="sx-central">
       <div className="sx-central-head">
         <div>
-          <p className="sx-kicker">Central de atendimento</p>
           <h2 className="sx-title">
             {all.waiting.length
               ? `${all.waiting.length} ${all.waiting.length === 1 ? "paciente esperando" : "pacientes esperando"} resposta`
-              : "Tudo respondido por aqui ✨"}
+              : "Tudo respondido"}
           </h2>
           <p className="sx-sub">
             {mine ? `${mine} ${mine === 1 ? "é" : "são"} com você · ` : ""}

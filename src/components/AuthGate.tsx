@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from "react";
 import {
-  ArrowRight,
   Check,
   Eye,
   EyeOff,
@@ -198,9 +197,6 @@ export const AuthGate: React.FC<AuthGateProps> = ({
         <main className="auth-form-pane">
           <div className="auth-form-top">
             <div>
-              <p className="page-eyebrow">
-                {needsSetup ? "Instalação inicial" : "Painel administrativo"}
-              </p>
               <h2 className="auth-form-title">
                 {needsSetup ? "Criar conta administradora." : "Entrar na operação."}
               </h2>
@@ -373,7 +369,6 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                     ? "Criar conta e abrir o Pulso"
                     : "Entrar com e-mail e senha"}
               </span>
-              <ArrowRight size={18} strokeWidth={2} />
             </button>
           </form>
 

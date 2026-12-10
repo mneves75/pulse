@@ -2,8 +2,6 @@ import React, { useState } from "react";
 import { Eye, Lock, Plus, Save, Trash, X } from "lucide-react";
 import { api, ApiError, type WaDepartment, type WaTeam, type WaTeamMember } from "../lib/api";
 import { sectorColor, sectorIcon, SECTOR_SUGGESTIONS } from "./SectorHub";
-import "../styles/setores.css";
-import "../styles/equipes.css";
 
 const COLORS = ["menta", "azul", "coral", "sol", "mineral"] as const;
 

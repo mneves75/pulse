@@ -1,9 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { CircleExclamationPoint, Archive, Clock, Globe, LoaderCircle, Pencil, Plus, Save, Trash, X } from "lucide-react";
 import { api, ApiError, formatCurrency, type AdminContextResponse } from "../lib/api";
-import "../styles/equipes.css";
-import "../styles/whatsapp.css";
-import "../styles/servicos.css";
 
 /** Serviço como o servidor devolve (/api/admin/studio/services). */
 interface Servico {
@@ -275,7 +272,6 @@ export const AdminServicos: React.FC<{ context: AdminContextResponse }> = ({ con
     <div className="sv-page">
       <div className="page-head">
         <div>
-          <span className="page-eyebrow">Gestão</span>
           <h1 className="page-title">Serviços</h1>
           <p className="page-sub">Consultas, exames e procedimentos da clínica. A agenda, o site e o prontuário usam esta lista.</p>
         </div>

@@ -1,32 +1,52 @@
 import React, { useEffect, useState } from "react";
-import { ArrowRight, Sparkles } from "lucide-react";
+import { Sparkles } from "lucide-react";
 import { api, formatCurrency, type GastosIa } from "../lib/api";
 import { navigate } from "../lib/router";
-import "../styles/gastos-ia.css";
 
 const MES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
 
-/** Gasto com IA no Financeiro: o mês, os últimos 6 meses e para onde foi. */
 export const GastosIaCard: React.FC = () => {
   const [g, setG] = useState<GastosIa | null>(null);
+  const [loaded, setLoaded] = useState(false);
+
   useEffect(() => {
     api.whatsapp
       .gastosIa()
-      .then(setG)
-      .catch(() => setG(null));
+      .then((res) => {
+        setG(res);
+        setLoaded(true);
+      })
+      .catch(() => {
+        setG(null);
+        setLoaded(true);
+      });
   }, []);
+
+  if (!loaded) {
+    return (
+      <section className="gia" aria-label="Gastos com IA" style={{ minHeight: 210 }}>
+        <h2 style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+          <Sparkles size={16} aria-hidden="true" /> Gastos com IA
+        </h2>
+        <p className="panel-sub">Carregando consumo…</p>
+      </section>
+    );
+  }
+
   if (!g) return null;
   const max = Math.max(1, ...g.meses.map((m) => m.cents));
   const usoTeto = g.tetoCents ? Math.min(1, g.mesCents / g.tetoCents) : null;
+
   return (
     <section className="gia" aria-label="Gastos com IA">
-      <span className="gia-selo">
-        <Sparkles size={20} />
-      </span>
-      <h2>Gastos com IA</h2>
-      <strong className="gia-valor">{formatCurrency(g.mesCents)}</strong>
-      <p>
-        este mês · {g.chamadas} chamadas · mês passado {formatCurrency(g.mesAnteriorCents)}
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+        <h2 style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+          <Sparkles size={16} aria-hidden="true" /> Gastos com IA
+        </h2>
+        <strong className="gia-valor num">{formatCurrency(g.mesCents)}</strong>
+      </div>
+      <p className="panel-sub">
+        {g.chamadas} chamadas este mês · mês passado {formatCurrency(g.mesAnteriorCents)}
       </p>
       <div className="gia-barras" aria-hidden="true">
         {g.meses.map((m, i) => (
@@ -41,7 +61,7 @@ export const GastosIaCard: React.FC = () => {
           {g.porUso.map((u) => (
             <li key={u.id}>
               <span>{u.nome}</span>
-              <strong>{formatCurrency(u.cents)}</strong>
+              <strong className="num">{formatCurrency(u.cents)}</strong>
             </li>
           ))}
         </ul>
@@ -57,9 +77,8 @@ export const GastosIaCard: React.FC = () => {
         </div>
       )}
       <button type="button" className="btn btn-secondary btn-sm" onClick={() => navigate("/admin/ia")}>
-        Modelos, teto e preços <ArrowRight size={14} />
+        Modelos, teto e preços
       </button>
-      <small className="gia-nota">Estimativa pelos tokens. A fatura vem do provedor, em dólar.</small>
     </section>
   );
 };

@@ -13,7 +13,6 @@ import {
   type WaAgent,
   type WaDepartment,
 } from "../lib/api";
-import "../styles/ia-clinica.css";
 
 type Dados = { provider: AiProviderConfig; settings: AiSettings; agents: WaAgent[]; gastos: GastosIa; modeloPadrao: string; catalogo: ModeloIa[] };
 

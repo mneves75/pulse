@@ -1,6 +1,8 @@
 import { Paginacao, usePaginacao } from "../components/Paginacao";
 import { ReceberComo } from "../components/FormaPagamento";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { Tabs, TabsList, TabsTab } from "@ui-sdk/react/tabs";
+import { Dialog, DialogBackdrop, DialogContent, DialogTitle } from "@ui-sdk/react/dialog";
 import {
   CircleExclamationPoint,
   BuildingComplex,
@@ -35,9 +37,6 @@ import {
 } from "../lib/api";
 import { reaisToCents } from "../lib/money";
 import { openContract } from "../lib/contrato-a4";
-import "../styles/equipes.css";
-import "../styles/servicos.css";
-import "../styles/contratos.css";
 
 interface Servico {
   id: string;
@@ -1023,16 +1022,18 @@ export const AdminContratos: React.FC<{ context: AdminContextResponse; soPacient
         </div>
       )}
 
-      <div className="ct-tabs" role="tablist" aria-label="Tipo de contrato">
-        <button type="button" role="tab" aria-selected={tab === "paciente"} className={tab === "paciente" ? "is-active" : ""} onClick={() => setTab("paciente")}>
-          <User size={15} /> Pacientes <span>{count("paciente")}</span>
-        </button>
-        {!soPaciente && (
-          <button type="button" role="tab" aria-selected={tab === "convenio"} className={tab === "convenio" ? "is-active" : ""} onClick={() => setTab("convenio")}>
-            <BuildingComplex size={15} /> Convênios e empresas <span>{count("convenio")}</span>
-          </button>
-        )}
-      </div>
+      <Tabs value={tab} onValueChange={(v) => v && setTab(v as ContractKind)}>
+        <TabsList className="ct-tabs" aria-label="Tipo de contrato">
+          <TabsTab value="paciente" className={tab === "paciente" ? "is-active" : ""}>
+            <User size={15} /> Pacientes <span className="num">{count("paciente")}</span>
+          </TabsTab>
+          {!soPaciente && (
+            <TabsTab value="convenio" className={tab === "convenio" ? "is-active" : ""}>
+              <BuildingComplex size={15} /> Convênios e empresas <span className="num">{count("convenio")}</span>
+            </TabsTab>
+          )}
+        </TabsList>
+      </Tabs>
 
       <div className="panel sv-panel">
         {list === null ? (
@@ -1092,56 +1093,55 @@ export const AdminContratos: React.FC<{ context: AdminContextResponse; soPacient
         <Paginacao pagina={pagCt.pagina} paginas={pagCt.paginas} total={pagCt.total} porPagina={pagCt.porPagina} onPagina={pagCt.setPagina} onPorPagina={pagCt.setPorPagina} rotulo="contratos" />
       </div>
 
-      {open && (
-        <div className="at-modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && setOpen(null)}>
-          <div className="at-modal is-wide ct-modal" role="dialog" aria-modal="true" aria-label={title}>
-            <header className="at-modal-head">
-              <div>
-                <h2>{title}</h2>
-                {open.c && !open.form && (
-                  <p>
-                    <span className={`badge ${open.c.expired ? "badge-warn" : STATUS_BADGE[open.c.status]}`}>{open.c.expired ? "Vencido" : STATUS_LABEL[open.c.status]}</span>{" "}
-                    {open.c.kind === "paciente" ? "Contrato de paciente" : "Convênio ou empresa"}
-                  </p>
-                )}
-              </div>
-              <button type="button" className="btn btn-ghost btn-sm" onClick={() => setOpen(null)} aria-label="Fechar">
-                <X size={18} />
-              </button>
-            </header>
-            {open.form ? (
-              <ContractForm
-                initial={open.form}
-                services={services}
-                onCancel={() => (open.c ? setOpen({ ...open, form: null }) : setOpen(null))}
-                onSaved={(c, msg) => {
-                  flash("ok", msg);
-                  setTab(c.kind);
-                  void load();
-                  void openContractView(c.id);
-                }}
-              />
-            ) : open.c ? (
-              <ContractView
-                c={open.c}
-                clinic={open.clinic}
-                month={month}
-                onMonth={(m) => {
-                  setMonth(m);
-                  if (open.c) void openContractView(open.c.id, m);
-                }}
-                onEdit={() => open.c && setOpen({ ...open, form: formFrom(open.c) })}
-                onChanged={(c, msg) => {
-                  flash("ok", msg);
-                  void load();
-                  if (c) setOpen({ ...open, c, form: null });
-                  else setOpen(null);
-                }}
-              />
-            ) : null}
-          </div>
-        </div>
-      )}
+      <Dialog open={Boolean(open)} onOpenChange={(isOpen) => { if (!isOpen) setOpen(null); }}>
+        <DialogBackdrop className="at-modal-backdrop" />
+        <DialogContent className="at-modal is-wide ct-modal" aria-label={title}>
+          <header className="at-modal-head">
+            <div>
+              <DialogTitle>{title}</DialogTitle>
+              {open?.c && !open.form && (
+                <p>
+                  <span className={`badge ${open.c.expired ? "badge-warn" : STATUS_BADGE[open.c.status]}`}>{open.c.expired ? "Vencido" : STATUS_LABEL[open.c.status]}</span>{" "}
+                  {open.c.kind === "paciente" ? "Contrato de paciente" : "Convênio ou empresa"}
+                </p>
+              )}
+            </div>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setOpen(null)} aria-label="Fechar">
+              <X size={18} />
+            </button>
+          </header>
+          {open?.form ? (
+            <ContractForm
+              initial={open.form}
+              services={services}
+              onCancel={() => (open.c ? setOpen({ ...open, form: null }) : setOpen(null))}
+              onSaved={(c, msg) => {
+                flash("ok", msg);
+                setTab(c.kind);
+                void load();
+                void openContractView(c.id);
+              }}
+            />
+          ) : open?.c ? (
+            <ContractView
+              c={open.c}
+              clinic={open.clinic}
+              month={month}
+              onMonth={(m) => {
+                setMonth(m);
+                if (open.c) void openContractView(open.c.id, m);
+              }}
+              onEdit={() => open.c && setOpen({ ...open, form: formFrom(open.c) })}
+              onChanged={(c, msg) => {
+                flash("ok", msg);
+                void load();
+                if (c) setOpen({ ...open, c, form: null });
+                else setOpen(null);
+              }}
+            />
+          ) : null}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 };

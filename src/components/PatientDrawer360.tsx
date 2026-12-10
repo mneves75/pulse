@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Tabs, TabsList, TabsTab } from "@ui-sdk/react/tabs";
 import {
   TriangleExclamationPoint,
   ArrowLeft,
@@ -770,81 +771,41 @@ export const PatientDrawer360: React.FC<{
             </div>
           </div>
 
-          <div className="p360-tabs" role="tablist">
-            {clinical && (
-              <button
-                type="button"
-                role="tab"
-                aria-selected={tab === "folha"}
-                className={`p360-tab${tab === "folha" ? " is-active" : ""}`}
-                onClick={() => setTab("folha")}
-              >
-                <LayoutDashboard size={14} /> Folha de rosto
-              </button>
-            )}
-            <button
-              type="button"
-              role="tab"
-              aria-selected={tab === "resumo"}
-              className={`p360-tab${tab === "resumo" ? " is-active" : ""}`}
-              onClick={() => setTab("resumo")}
-            >
-              {clinical ? "Cadastro & Triagem" : "Cadastro"}
-            </button>
-            {clinical && (
-              <button
-                type="button"
-                role="tab"
-                aria-selected={tab === "prontuario"}
-                className={`p360-tab${tab === "prontuario" ? " is-active" : ""}`}
-                onClick={() => setTab("prontuario")}
-              >
-                <Stethoscope size={14} /> Prontuário ({data?.notes?.length || 0})
-              </button>
-            )}
-            <button
-              type="button"
-              role="tab"
-              aria-selected={tab === "exames"}
-              className={`p360-tab${tab === "exames" ? " is-active" : ""}`}
-              onClick={() => setTab("exames")}
-            >
-              <FlaskConical size={14} /> Exames
-            </button>
-            {clinical && (
-              <button
-                type="button"
-                role="tab"
-                aria-selected={tab === "anexos"}
-                className={`p360-tab${tab === "anexos" ? " is-active" : ""}`}
-                onClick={() => setTab("anexos")}
-              >
-                <Paperclip size={14} /> Anexos
-              </button>
-            )}
-            {canPlans && (
-            <button
-              type="button"
-              role="tab"
-              aria-selected={tab === "propostas"}
-              className={`p360-tab${tab === "propostas" ? " is-active" : ""}`}
-              onClick={() => setTab("propostas")}
-            >
-              <FileText size={14} /> Planos ({data?.proposals?.length || 0})
-            </button>
-            )}
-            {canMoney && (
-            <button
-              type="button"
-              role="tab"
-              aria-selected={tab === "financeiro"}
-              className={`p360-tab${tab === "financeiro" ? " is-active" : ""}`}
-              onClick={() => setTab("financeiro")}
-            >
-              <Wallet size={14} /> Financeiro
-            </button>
-            )}
-          </div>
+          <Tabs value={tab} onValueChange={(v) => v && setTab(v as DrawerTab)}>
+            <TabsList className="p360-tabs" aria-label="Seções da ficha do paciente">
+              {clinical && (
+                <TabsTab value="folha" className="p360-tab">
+                  <LayoutDashboard size={14} aria-hidden="true" /> Folha de rosto
+                </TabsTab>
+              )}
+              <TabsTab value="resumo" className="p360-tab">
+                {clinical ? "Cadastro & Triagem" : "Cadastro"}
+              </TabsTab>
+              {clinical && (
+                <TabsTab value="prontuario" className="p360-tab">
+                  <Stethoscope size={14} aria-hidden="true" /> Prontuário ({data?.notes?.length || 0})
+                </TabsTab>
+              )}
+              <TabsTab value="exames" className="p360-tab">
+                <FlaskConical size={14} aria-hidden="true" /> Exames
+              </TabsTab>
+              {clinical && (
+                <TabsTab value="anexos" className="p360-tab">
+                  <Paperclip size={14} aria-hidden="true" /> Anexos
+                </TabsTab>
+              )}
+              {canPlans && (
+                <TabsTab value="propostas" className="p360-tab">
+                  <FileText size={14} aria-hidden="true" /> Planos ({data?.proposals?.length || 0})
+                </TabsTab>
+              )}
+              {canMoney && (
+                <TabsTab value="financeiro" className="p360-tab">
+                  <Wallet size={14} aria-hidden="true" /> Financeiro
+                </TabsTab>
+              )}
+            </TabsList>
+          </Tabs>
 
           <div className="drawer-body">
             {feedback && (
@@ -1537,7 +1498,7 @@ export const PatientDrawer360: React.FC<{
                                             {s.dcbName}{" "}
                                             <span style={{ fontWeight: 500, opacity: 0.7 }}>· DCB {s.dcbCode}</span>
                                           </div>
-                                          <div style={{ fontSize: 11, color: "var(--tinta-2)" }}>
+                                          <div style={{ fontSize: 12, color: "var(--tinta-2)" }}>
                                             {s.defaultConcentration} · {s.defaultForm} · {s.anvisaList}
                                           </div>
                                         </button>

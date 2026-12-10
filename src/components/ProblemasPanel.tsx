@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { Check, ChevronDown, ChevronRight, RotateCcwClock, Plus, RotateCcw } from "lucide-react";
 import { api, type PatientProblem } from "../lib/api";
-import "../styles/problemas.css";
 
 const dataCurta = (iso?: string | null) => (iso ? new Date(iso).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit", year: "2-digit" }) : "");
 
