@@ -1,15 +1,15 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  AlertCircle,
+  CircleExclamationPoint,
   ArrowLeft,
   ArrowRight,
   Calendar,
   Check,
-  CheckCircle2,
+  CircleCheck,
   ClipboardCheck,
-  Edit3,
+  PenLine,
   HeartPulse,
-  Loader2,
+  LoaderCircle,
   Lock,
   ShieldCheck,
 } from "lucide-react";
@@ -215,7 +215,7 @@ export const TriagePage: React.FC<TriagePageProps> = ({ token }) => {
       <div className="cl cl-pt" data-palette="azul">
         <div className="cl-pt-wrap cl-pt-wrap--narrow">
           <div className="cl-pt-sheet cl-pt-empty">
-            <Loader2 size={28} className="cl-spin" aria-hidden="true" />
+            <LoaderCircle size={28} className="cl-spin" aria-hidden="true" />
             <h1 className="cl-pt-sec-title">Abrindo sua ficha de pré-triagem...</h1>
             <p className="cl-pt-sub">Conectando com o prontuário seguro da clínica.</p>
           </div>
@@ -229,7 +229,7 @@ export const TriagePage: React.FC<TriagePageProps> = ({ token }) => {
       <div className="cl cl-pt" data-palette="azul">
         <div className="cl-pt-wrap cl-pt-wrap--narrow">
           <div className="cl-pt-sheet cl-pt-empty">
-            <AlertCircle size={32} aria-hidden="true" />
+            <CircleExclamationPoint size={32} aria-hidden="true" />
             <h1 className="cl-pt-sec-title">Ficha de pré-triagem indisponível</h1>
             <p className="cl-pt-sub">{error || "Não encontramos esta ficha."}</p>
             <button type="button" className="cl-cta" onClick={() => navigate("/")}>
@@ -300,7 +300,7 @@ export const TriagePage: React.FC<TriagePageProps> = ({ token }) => {
         {!editing && completedAt ? (
           <section className="cl-pt-sheet" aria-label="Pré-triagem concluída">
             <div className="cl-pt-banner cl-pt-banner--ok">
-              <CheckCircle2 size={20} style={{ flex: "none", marginTop: 2 }} />
+              <CircleCheck size={20} style={{ flex: "none", marginTop: 2 }} />
               <span>
                 <strong>Pré-triagem salva direto no prontuário!</strong> Recebida em{" "}
                 {formatDateBr(completedAt)} às {formatTimeBr(completedAt)}. {professional.name} já
@@ -360,7 +360,7 @@ export const TriagePage: React.FC<TriagePageProps> = ({ token }) => {
                 className="cl-sec"
                 onClick={() => setEditing(true)}
               >
-                <Edit3 size={17} />
+                <PenLine size={17} />
                 <span>Atualizar respostas</span>
               </button>
             </div>
@@ -382,7 +382,7 @@ export const TriagePage: React.FC<TriagePageProps> = ({ token }) => {
 
             {submitError && (
               <div role="alert" className="cl-pt-banner cl-pt-banner--err">
-                <AlertCircle size={18} style={{ flex: "none", marginTop: 2 }} />
+                <CircleExclamationPoint size={18} style={{ flex: "none", marginTop: 2 }} />
                 <span>{submitError}</span>
               </div>
             )}
@@ -642,7 +642,7 @@ export const TriagePage: React.FC<TriagePageProps> = ({ token }) => {
                 disabled={submitting}
               >
                 {submitting ? (
-                  <Loader2 size={18} className="cl-spin" />
+                  <LoaderCircle size={18} className="cl-spin" />
                 ) : (
                   <HeartPulse size={18} />
                 )}

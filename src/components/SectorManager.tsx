@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Eye, Lock, Plus, Save, Trash2, X } from "lucide-react";
+import { Eye, Lock, Plus, Save, Trash, X } from "lucide-react";
 import { api, ApiError, type WaDepartment, type WaTeam, type WaTeamMember } from "../lib/api";
 import { sectorColor, sectorIcon, SECTOR_SUGGESTIONS } from "./SectorHub";
 import "../styles/setores.css";
@@ -125,7 +125,7 @@ export const SectorManager: React.FC<{
                       }
                     }}
                   >
-                    <Trash2 size={15} />
+                    <Trash size={15} />
                   </button>
                 </>
               )}

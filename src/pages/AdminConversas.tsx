@@ -1,22 +1,22 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
-  AlertCircle,
+  CircleExclamationPoint,
   ArrowLeft,
   ArrowRightLeft,
   Bot,
   Check,
   CheckCheck,
-  CheckCircle2,
+  CircleCheck,
   ChevronDown,
   Copy,
   Eye,
   FileText,
   Hand,
   Inbox,
-  Link2,
+  LinkHorizontal,
   Lock,
   MessageCircle,
-  MoreHorizontal,
+  Ellipsis,
   Plug,
   Plus,
   QrCode,
@@ -648,7 +648,7 @@ export const AdminConversas: React.FC<{ context: AdminContextResponse }> = ({ co
 
       {status && !connected && (
         <div className="wa-banner wa-banner-slim" role="status">
-          <AlertCircle size={16} />
+          <CircleExclamationPoint size={16} />
           <span>
             {status.provider === "baileys"
               ? "As mensagens ficam salvas aqui, mas só saem depois que você ler o QR."
@@ -1041,7 +1041,7 @@ export const AdminConversas: React.FC<{ context: AdminContextResponse }> = ({ co
                       buttonClass="btn btn-primary btn-sm"
                       label={
                         <>
-                          <CheckCircle2 size={15} /> <span className="wa-hide-xs">Finalizar</span>
+                          <CircleCheck size={15} /> <span className="wa-hide-xs">Finalizar</span>
                         </>
                       }
                     >
@@ -1057,7 +1057,7 @@ export const AdminConversas: React.FC<{ context: AdminContextResponse }> = ({ co
                               void run(() => api.whatsapp.resolve(selected.id, false), "Atendimento finalizado.");
                             }}
                           >
-                            <CheckCircle2 size={15} /> Só finalizar
+                            <CircleCheck size={15} /> Só finalizar
                           </button>
                           {team?.settings.closingMessage?.trim() && (
                             <button
@@ -1077,7 +1077,7 @@ export const AdminConversas: React.FC<{ context: AdminContextResponse }> = ({ co
                     </Popover>
                   )}
 
-                  <Popover ariaLabel="Mais ações" buttonClass="btn btn-ghost btn-sm wa-more" label={<MoreHorizontal size={18} />}>
+                  <Popover ariaLabel="Mais ações" buttonClass="btn btn-ghost btn-sm wa-more" label={<Ellipsis size={18} />}>
                     {(close) => (
                       <>
                         {selected.patientId && (
@@ -1104,7 +1104,7 @@ export const AdminConversas: React.FC<{ context: AdminContextResponse }> = ({ co
                             void ensurePatients();
                           }}
                         >
-                          <Link2 size={15} /> {selected.patientId ? "Trocar paciente vinculado" : "Vincular a um paciente"}
+                          <LinkHorizontal size={15} /> {selected.patientId ? "Trocar paciente vinculado" : "Vincular a um paciente"}
                         </button>
                         <button
                           type="button"
@@ -1149,7 +1149,7 @@ export const AdminConversas: React.FC<{ context: AdminContextResponse }> = ({ co
 
               {selected.status === "resolved" && (
                 <div className="wa-strip wa-strip-done" role="status">
-                  <CheckCircle2 size={15} />
+                  <CircleCheck size={15} />
                   <span>Atendimento finalizado. Se o paciente escrever de novo, a conversa reabre sozinha.</span>
                 </div>
               )}
@@ -1310,7 +1310,7 @@ export const AdminConversas: React.FC<{ context: AdminContextResponse }> = ({ co
                             {out && m.status === "sent" && <CheckCheck size={14} aria-label="Enviada" />}
                             {out && m.status === "failed" && (
                               <span className="wa-failed" title={m.error || "Não enviada"}>
-                                <AlertCircle size={13} /> não enviada
+                                <CircleExclamationPoint size={13} /> não enviada
                               </span>
                             )}
                           </span>

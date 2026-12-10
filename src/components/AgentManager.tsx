@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { AlertCircle, Bot, Plus, Save, Trash2, X } from "lucide-react";
+import { CircleExclamationPoint, Bot, Plus, Save, Trash, X } from "lucide-react";
 import { api, ApiError, type WaAgent, type WaTeam } from "../lib/api";
 import { navigate } from "../lib/router";
 import "../styles/setores.css";
@@ -79,7 +79,7 @@ export const AgentManager: React.FC<{
 
       {aiReady && (!aiReady.configured || !aiReady.autoReply) && (
         <p className="sm-warn">
-          <AlertCircle size={14} aria-hidden="true" />
+          <CircleExclamationPoint size={14} aria-hidden="true" />
           <span>
             {!aiReady.configured ? "A IA ainda não está conectada." : "A resposta automática está desligada."} Os agentes só respondem com ela
             ligada.{" "}
@@ -125,7 +125,7 @@ export const AgentManager: React.FC<{
                       }
                     }}
                   >
-                    <Trash2 size={15} />
+                    <Trash size={15} />
                   </button>
                 </>
               )}
@@ -212,7 +212,7 @@ export const AgentManager: React.FC<{
           </label>
           {clash && (
             <p className="sm-warn">
-              <AlertCircle size={14} aria-hidden="true" />
+              <CircleExclamationPoint size={14} aria-hidden="true" />
               <span>
                 {clash.name} já atende {depName(clash.departmentId)}. Com dois ligados no mesmo setor, só o mais antigo pega as conversas.
               </span>

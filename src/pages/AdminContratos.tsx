@@ -2,21 +2,21 @@ import { Paginacao, usePaginacao } from "../components/Paginacao";
 import { ReceberComo } from "../components/FormaPagamento";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  AlertCircle,
-  Building2,
+  CircleExclamationPoint,
+  BuildingComplex,
   Check,
-  CheckCircle2,
+  CircleCheck,
   Copy,
   MessageCircle,
   QrCode,
-  FileSignature,
-  Loader2,
+  FilePenLine,
+  LoaderCircle,
   Plus,
   Printer,
   Receipt,
   Save,
   Search,
-  Trash2,
+  Trash,
   User,
   X,
 } from "lucide-react";
@@ -473,7 +473,7 @@ const ContractForm: React.FC<{
               disabled={moneyLocked || f.items.length === 1}
               onClick={() => setF((x) => ({ ...x, items: x.items.filter((y) => y.key !== r.key) }))}
             >
-              <Trash2 size={15} />
+              <Trash size={15} />
             </button>
           </div>
         ))}
@@ -570,7 +570,7 @@ const ContractForm: React.FC<{
       {moneyLocked && <p className="field-hint">Contrato ativo: valor, parcelas e paciente ficam travados. Para mudar, cancele e faça outro.</p>}
       {err && (
         <p className="sv-err" role="alert">
-          <AlertCircle size={14} /> {err}
+          <CircleExclamationPoint size={14} /> {err}
         </p>
       )}
       <footer className="at-modal-foot">
@@ -669,7 +669,7 @@ const ContractView: React.FC<{
         )}
       </div>
 
-      {c.expired && <p className="sm-warn"><AlertCircle size={14} /> <span>A vigência acabou. Encerre o contrato ou faça um novo.</span></p>}
+      {c.expired && <p className="sm-warn"><CircleExclamationPoint size={14} /> <span>A vigência acabou. Encerre o contrato ou faça um novo.</span></p>}
 
       <table className="ct-table">
         <thead>
@@ -841,7 +841,7 @@ const ContractView: React.FC<{
             </span>
             {prod.charge ? (
               <span className="badge badge-ok">
-                <CheckCircle2 size={12} /> Cobrança lançada: {formatCurrency(prod.charge.amountCents)}
+                <CircleCheck size={12} /> Cobrança lançada: {formatCurrency(prod.charge.amountCents)}
               </span>
             ) : (
               <button
@@ -864,7 +864,7 @@ const ContractView: React.FC<{
 
       {err && (
         <p className="sv-err" role="alert">
-          <AlertCircle size={14} /> {err}
+          <CircleExclamationPoint size={14} /> {err}
         </p>
       )}
 
@@ -881,7 +881,7 @@ const ContractView: React.FC<{
               disabled={busy}
               onClick={() => ask(`Apagar o rascunho ${c.number}?`) && void run(() => api.gestao.deleteContract(c.id), "Rascunho apagado.")}
             >
-              <Trash2 size={15} /> Apagar
+              <Trash size={15} /> Apagar
             </button>
             <button type="button" className="btn btn-secondary" disabled={busy} onClick={onEdit}>
               Editar
@@ -898,7 +898,7 @@ const ContractView: React.FC<{
                 ) && void run(() => api.gestao.setContractStatus(c.id, "ativo"), isPatient ? "Contrato ativo. Parcelas lançadas no Financeiro." : "Contrato ativo.")
               }
             >
-              <CheckCircle2 size={15} /> Ativar
+              <CircleCheck size={15} /> Ativar
             </button>
           </>
         )}
@@ -1005,7 +1005,7 @@ export const AdminContratos: React.FC<{ context: AdminContextResponse; soPacient
         <div className="page-actions">
           {!soPaciente && (
             <button type="button" className="btn btn-secondary" onClick={() => setOpen({ c: null, clinic: null, form: emptyForm("convenio") })}>
-              <Building2 size={15} /> Novo convênio
+              <BuildingComplex size={15} /> Novo convênio
             </button>
           )}
           <button type="button" className="btn btn-primary" onClick={() => setOpen({ c: null, clinic: null, form: emptyForm("paciente") })}>
@@ -1029,7 +1029,7 @@ export const AdminContratos: React.FC<{ context: AdminContextResponse; soPacient
         </button>
         {!soPaciente && (
           <button type="button" role="tab" aria-selected={tab === "convenio"} className={tab === "convenio" ? "is-active" : ""} onClick={() => setTab("convenio")}>
-            <Building2 size={15} /> Convênios e empresas <span>{count("convenio")}</span>
+            <BuildingComplex size={15} /> Convênios e empresas <span>{count("convenio")}</span>
           </button>
         )}
       </div>
@@ -1037,11 +1037,11 @@ export const AdminContratos: React.FC<{ context: AdminContextResponse; soPacient
       <div className="panel sv-panel">
         {list === null ? (
           <p className="field-hint">
-            <Loader2 size={14} className="wa-spin" /> Carregando…
+            <LoaderCircle size={14} className="wa-spin" /> Carregando…
           </p>
         ) : shown.length === 0 ? (
           <div className="ct-empty">
-            <FileSignature size={22} aria-hidden="true" />
+            <FilePenLine size={22} aria-hidden="true" />
             <p>
               {tab === "paciente"
                 ? "Nenhum contrato de paciente. Use para pacotes de sessões e planos de tratamento: as parcelas vão para o Financeiro e as sessões contam sozinhas."

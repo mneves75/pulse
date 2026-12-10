@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { AlertTriangle, Eye, IdCard, KeyRound, Loader2, Save, Shield, ShieldCheck, Trash2, UserPlus, X } from "lucide-react";
+import { TriangleExclamationPoint, Eye, IdCard, KeyRound, LoaderCircle, Save, Shield, ShieldCheck, Trash, UserPlus, X } from "lucide-react";
 import { api, ApiError, type DadosProfissionalInput, type MemberAccess, type ProfissionalDados } from "../lib/api";
 import { SPACES, type Access } from "../lib/spaces";
 import { startVerComo } from "../lib/ver-como";
@@ -153,7 +153,7 @@ export const AcessosPanel: React.FC<{
     return (
       <div className="panel">
         <p className="wa-wait">
-          <Loader2 size={16} className="wa-spin" /> Carregando…
+          <LoaderCircle size={16} className="wa-spin" /> Carregando…
         </p>
       </div>
     );
@@ -415,7 +415,7 @@ export const AcessosPanel: React.FC<{
                         aria-expanded={aberta === "apagar"}
                         onClick={() => setAcao(aberta === "apagar" ? null : { id: m.id, tipo: "apagar" })}
                       >
-                        <Trash2 size={14} /> Apagar
+                        <Trash size={14} /> Apagar
                       </button>
                     </>
                   )}
@@ -497,7 +497,7 @@ export const AcessosPanel: React.FC<{
                       Cancelar
                     </button>
                     <button type="button" className="btn btn-danger btn-sm" disabled={saving === m.id} onClick={() => void apagar(m)}>
-                      <Trash2 size={14} /> Apagar {primeiro(m.name)}
+                      <Trash size={14} /> Apagar {primeiro(m.name)}
                     </button>
                   </div>
                 </div>
@@ -625,10 +625,10 @@ export const AcessosPanel: React.FC<{
                 disabled={auditVerifyLoading}
                 onClick={() => void verifyAudit()}
               >
-                {auditVerifyLoading ? <Loader2 size={13} className="spin" /> : <ShieldCheck size={13} />}
+                {auditVerifyLoading ? <LoaderCircle size={13} className="spin" /> : <ShieldCheck size={13} />}
                 Verificar integridade (SHA-256)
               </button>
-              {auditLoading && <Loader2 size={15} className="spin" aria-label="Carregando" />}
+              {auditLoading && <LoaderCircle size={15} className="spin" aria-label="Carregando" />}
             </div>
 
             {auditIntegrity && (
@@ -646,7 +646,7 @@ export const AcessosPanel: React.FC<{
                   flexWrap: "wrap",
                 }}
               >
-                {auditIntegrity.valid ? <ShieldCheck size={15} /> : <AlertTriangle size={15} />}
+                {auditIntegrity.valid ? <ShieldCheck size={15} /> : <TriangleExclamationPoint size={15} />}
                 {auditIntegrity.valid ? (
                   <span>
                     <strong>Trilha íntegra (Hash Chain SHA-256):</strong> {auditIntegrity.totalEntries} registros encadeados
@@ -827,7 +827,7 @@ const ProfEditor: React.FC<{
           Cancelar
         </button>
         <button type="submit" className="btn btn-primary btn-sm" disabled={busy || !dados.specialtyKey}>
-          {busy ? <Loader2 size={14} className="wa-spin" /> : <Save size={14} />} Salvar
+          {busy ? <LoaderCircle size={14} className="wa-spin" /> : <Save size={14} />} Salvar
         </button>
       </div>
     </form>

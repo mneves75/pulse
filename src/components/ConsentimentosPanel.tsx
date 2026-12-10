@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { ShieldCheck, Plus, Loader2, CheckCircle2, XCircle, Clock } from "lucide-react";
+import { ShieldCheck, Plus, LoaderCircle, CircleCheck, CircleX, Clock } from "lucide-react";
 import { api, ApiError } from "../lib/api";
 
 type ConsentItem = {
@@ -256,7 +256,7 @@ export const ConsentimentosPanel: React.FC<{ patientId: string }> = ({ patientId
           <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
             <button type="button" className="btn btn-ghost btn-sm" onClick={() => setOpenForm(false)}>Cancelar</button>
             <button type="submit" className="btn btn-primary btn-sm" disabled={saving}>
-              {saving ? <Loader2 size={14} className="spin" /> : null} Salvar registro
+              {saving ? <LoaderCircle size={14} className="spin" /> : null} Salvar registro
             </button>
           </div>
         </form>
@@ -285,7 +285,7 @@ export const ConsentimentosPanel: React.FC<{ patientId: string }> = ({ patientId
                   {cur ? (
                     <>
                       <div style={{ display: "flex", alignItems: "center", gap: 4, color: st?.color || "#334155", fontWeight: 600 }}>
-                        {cur.status === "granted" ? <CheckCircle2 size={13} /> : <XCircle size={13} />}
+                        {cur.status === "granted" ? <CircleCheck size={13} /> : <CircleX size={13} />}
                         {st?.text || cur.status} · v{cur.termVersion}
                       </div>
                       <div style={{ color: "#64748b", fontSize: 11, marginTop: 2 }}>

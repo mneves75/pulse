@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Banknote, CheckCircle2, KeyRound, QrCode, Smartphone } from "lucide-react";
+import { Banknote, CircleCheck, KeyRound, QrCode, Smartphone } from "lucide-react";
 import { api, ApiError } from "../lib/api";
 import "../styles/pix-clinica.css";
 
@@ -97,7 +97,7 @@ export const PixDaClinica: React.FC<{ onSalvo?: () => void }> = ({ onSalvo }) =>
         </button>
       </header>
 
-      {msg && <p className={msg.ok ? "pxc-ok" : "pxc-err"}>{msg.ok && <CheckCircle2 size={14} />} {msg.t}</p>}
+      {msg && <p className={msg.ok ? "pxc-ok" : "pxc-err"}>{msg.ok && <CircleCheck size={14} />} {msg.t}</p>}
 
       {abrir && (
         <form className="pxc-form" onSubmit={(e) => void salvar(e)}>
@@ -180,7 +180,7 @@ export const PixDaClinica: React.FC<{ onSalvo?: () => void }> = ({ onSalvo }) =>
         </li>
         <li>
           <span className="t-ambar">
-            <CheckCircle2 size={16} />
+            <CircleCheck size={16} />
           </span>
           <div>
             <strong>Quem confere clica em "Recebi"</strong>

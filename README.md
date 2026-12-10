@@ -12,7 +12,7 @@
 Agenda com sinal no Pix, recepção com caixa, prontuário odontológico com odontograma e arcada em 3D, planos de tratamento, contratos de ortodontia, WhatsApp com IA, financeiro, CRM e o site da clínica no mesmo lugar.
 
 [![Licença MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-22c55e?style=flat-square)](./LICENSE)
-[![Node 22.13+](https://img.shields.io/badge/node-22.13%2B-3b82f6?style=flat-square&logo=node.js&logoColor=white)](https://nodejs.org)
+[![Node 26+](https://img.shields.io/badge/node-26%2B-3b82f6?style=flat-square&logo=node.js&logoColor=white)](https://nodejs.org)
 [![React 19](https://img.shields.io/badge/react-19-4f46e5?style=flat-square&logo=react&logoColor=white)](https://react.dev)
 
 </div>
@@ -39,7 +39,7 @@ powershell -ExecutionPolicy Bypass -File instalar.ps1
 npm start
 ```
 
-Abra <http://127.0.0.1:4320/admin> e crie a conta de quem manda na clínica. Precisa do Node.js 22.13 ou mais novo. Prefere Docker? Veja [Docker e Dokploy](#docker-e-dokploy).
+Abra <http://127.0.0.1:4320/admin> e crie a conta de quem manda na clínica. Precisa do Node.js 26 ou mais novo. Prefere Docker? Veja [Docker e Dokploy](#docker-e-dokploy).
 
 Quer só dar uma olhada antes? Rode `npm run demo` no lugar de `npm start`, abra <http://127.0.0.1:4320/admin?demo> e entre na **Clínica Sorriso Demo**: quatro dentistas (clínico geral, ortodontia, odontopediatria e endodontia), crianças com responsável, agenda de hoje e da semana, odontogramas, planos de tratamento e um contrato de ortodontia com parcelas mensais. Todos os dados são fictícios. A demonstração fica desligada no `npm start` e não tem senha fixa: cada instalação gera a sua e mostra no terminal. Também dá para ver como cada pessoa da equipe enxerga o sistema: `?demo=recepcao`, `?demo=enfermagem` (auxiliar ASB/TSB) ou `?demo=dentista`.
 
@@ -87,7 +87,7 @@ A chave Pix da clínica é cadastrada pela gestão em **Estúdio do Site**. Sem 
 
 ## Requisitos
 
-- Node.js 22.13 ou superior (recomendado: a versão LTS).
+- Node.js 26 (LTS) ou superior.
 - npm (vem junto com o Node).
 - Para WhatsApp, IA e outras integrações, as contas e chaves de cada serviço, configuradas dentro do Pulso.
 

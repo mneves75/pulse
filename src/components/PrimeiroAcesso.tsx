@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, BadgeCheck, Check, ExternalLink, MapPin, MessageCircle, Plus, QrCode, Trash2 } from "lucide-react";
+import { ArrowLeft, ArrowRight, BadgeCheck, Check, ExternalLink, MapPin, MessageCircle, Plus, QrCode, Trash } from "lucide-react";
 import { api, ApiError, type DadosProfissionalInput, type PrimeiroAcesso as Status } from "../lib/api";
 import { adminPathFor, navigate, type AdminSection } from "../lib/router";
 import { DadosProfissional, dadosVazios } from "./DadosProfissional";
@@ -593,7 +593,7 @@ export const PrimeiroAcesso: React.FC<{
                         onChange={(e) => setOutros(outros.map((x, j) => (j === i ? { ...x, nome: e.target.value } : x)))}
                       />
                       <button type="button" className="pa-tirar" aria-label="Tirar" onClick={() => setOutros(outros.filter((_, j) => j !== i))}>
-                        <Trash2 size={15} />
+                        <Trash size={15} />
                       </button>
                     </div>
                     <DadosProfissional idPrefix={`pa-o${i}`} value={o.dados} onChange={(dados) => setOutros(outros.map((x, j) => (j === i ? { ...x, dados } : x)))} />
@@ -627,7 +627,7 @@ export const PrimeiroAcesso: React.FC<{
                           <input className="input" inputMode="decimal" value={s.preco} placeholder="0,00" aria-label="Preço" onChange={(e) => muda({ preco: e.target.value.replace(/[^\d,.]/g, "") })} />
                         </label>
                         <button type="button" className="pa-tirar" aria-label="Tirar" onClick={() => setServicos(servicos.filter((_, j) => j !== i))}>
-                          <Trash2 size={15} />
+                          <Trash size={15} />
                         </button>
                       </div>
                     </div>

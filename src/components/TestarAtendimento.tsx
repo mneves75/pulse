@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { ArrowRightLeft, Bot, Hand, Inbox, Loader2, MessageCircle, RotateCcw, Send, X } from "lucide-react";
+import { ArrowRightLeft, Bot, Hand, Inbox, LoaderCircle, MessageCircle, RotateCcw, Send, X } from "lucide-react";
 import { api, ApiError, type WaMessage } from "../lib/api";
 import "../styles/testar-atendimento.css";
 
@@ -184,7 +184,7 @@ export const TestarAtendimento: React.FC<{
               )}
               {busy && (
                 <div className="ta-bolha is-out is-digitando">
-                  <Loader2 size={14} className="wa-spin" /> digitando…
+                  <LoaderCircle size={14} className="wa-spin" /> digitando…
                 </div>
               )}
               <div ref={fim} />

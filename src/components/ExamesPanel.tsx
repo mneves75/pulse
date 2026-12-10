@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { CheckCircle2, FileUp, FlaskConical, Inbox, MessageSquareText, Paperclip, Plus, Send } from "lucide-react";
+import { CircleCheck, FileUp, FlaskConical, Inbox, MessageSquareText, Paperclip, Plus, Send } from "lucide-react";
 import { api, type Exame } from "../lib/api";
 import type { Access } from "../lib/spaces";
 
@@ -290,7 +290,7 @@ export const ExamesPanel: React.FC<{
                   )}
                   {canDesk && e.status === "avaliado" && (
                     <button type="button" className="btn btn-primary btn-sm" disabled={busy === e.id} onClick={() => void run(e.id, () => api.fila.exameEntregue(e.id))}>
-                      <CheckCircle2 size={14} /> Entregue
+                      <CircleCheck size={14} /> Entregue
                     </button>
                   )}
                 </div>

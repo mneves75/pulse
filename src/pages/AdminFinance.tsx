@@ -7,13 +7,13 @@ import { ReceberComo } from "../components/FormaPagamento";
 import { FORMAS_PAGAMENTO, nomeDaForma } from "../lib/pagamento";
 import {
   Check,
-  CheckCircle2,
+  CircleCheck,
   Copy,
   Plus,
   Printer,
   QrCode,
   RefreshCw,
-  Trash2,
+  Trash,
 } from "lucide-react";
 import { api, ApiError, formatCurrency, formatDateBr, type AdminContextResponse, type FinancePainel } from "../lib/api";
 import { reaisToCents } from "../lib/money";
@@ -364,7 +364,7 @@ export const AdminFinance: React.FC<{
                               onClick={() => setBaixaTx(t)}
                               title={t.type === "expense" ? "Marcar esta despesa como paga" : "Marcar como recebido"}
                             >
-                              <CheckCircle2 size={14} /> {t.type === "expense" ? "Paguei" : "Recebi"}
+                              <CircleCheck size={14} /> {t.type === "expense" ? "Paguei" : "Recebi"}
                             </button>
                           ) : t.type === "expense" ? (
                             <span className="fin-act" aria-hidden="true" />
@@ -384,7 +384,7 @@ export const AdminFinance: React.FC<{
                             aria-label={`Excluir lançamento ${t.description}`}
                             title="Excluir"
                           >
-                            <Trash2 size={15} />
+                            <Trash size={15} />
                           </button>
                         </div>
                       </td>

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { AlertCircle, Archive, Clock, Globe, Loader2, Pencil, Plus, Save, Trash2, X } from "lucide-react";
+import { CircleExclamationPoint, Archive, Clock, Globe, LoaderCircle, Pencil, Plus, Save, Trash, X } from "lucide-react";
 import { api, ApiError, formatCurrency, type AdminContextResponse } from "../lib/api";
 import "../styles/equipes.css";
 import "../styles/whatsapp.css";
@@ -164,7 +164,7 @@ const ServicoModal: React.FC<{
 
           {err && (
             <p className="sv-err" role="alert">
-              <AlertCircle size={14} /> {err}
+              <CircleExclamationPoint size={14} /> {err}
             </p>
           )}
 
@@ -259,7 +259,7 @@ export const AdminServicos: React.FC<{ context: AdminContextResponse }> = ({ con
               <Pencil size={15} /> <span className="sv-hide-sm">Editar</span>
             </button>
             <button type="button" className="btn btn-ghost btn-sm" onClick={() => void remove(s)} aria-label={`Apagar ${s.name}`}>
-              <Trash2 size={15} />
+              <Trash size={15} />
             </button>
           </>
         ) : (
@@ -295,7 +295,7 @@ export const AdminServicos: React.FC<{ context: AdminContextResponse }> = ({ con
       {list === null ? (
         <div className="panel">
           <p className="wa-wait">
-            <Loader2 size={16} className="wa-spin" /> Carregando…
+            <LoaderCircle size={16} className="wa-spin" /> Carregando…
           </p>
         </div>
       ) : (

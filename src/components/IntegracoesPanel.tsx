@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { Check, Copy, Play, Plus, Trash2 } from "lucide-react";
+import { Check, Copy, Play, Plus, Trash } from "lucide-react";
 import { api, ApiError } from "../lib/api";
 
 interface ApiKeyItem {
@@ -154,7 +154,7 @@ export const IntegracoesPanel: React.FC<{
                   <td className="mono" style={{ padding: "10px 14px", fontSize: 12 }}>{(k.scopes || []).join(", ")}</td>
                   <td style={{ padding: "10px 14px", textAlign: "right" }}>
                     <button type="button" className="pulso-icon-btn" aria-label={`Apagar a chave ${k.name}`} onClick={() => void apagar(() => api.growth.deleteApiKey(k.id))}>
-                      <Trash2 size={14} />
+                      <Trash size={14} />
                     </button>
                   </td>
                 </tr>
@@ -192,7 +192,7 @@ export const IntegracoesPanel: React.FC<{
               <Play size={13} /> Testar
             </button>
             <button type="button" className="pulso-icon-btn" aria-label={`Apagar o webhook ${w.name}`} onClick={() => void apagar(() => api.growth.deleteWebhook(w.id))}>
-              <Trash2 size={14} />
+              <Trash size={14} />
             </button>
           </div>
         </div>

@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { ClinicStat, type ClinicTone } from "../components/ClinicStat";
 import type { ClinicIconName } from "../lib/clinic-icons";
-import { ChevronLeft, ChevronRight, FileDown, FileText, Loader2 } from "lucide-react";
+import { ChevronLeft, ChevronRight, FileDown, FileText, LoaderCircle } from "lucide-react";
 import { api, ApiError, formatCurrency, type AdminContextResponse, type MonthReport } from "../lib/api";
 import { compare, openMonthReport } from "../lib/relatorio-executivo";
 import "../styles/relatorios.css";
@@ -178,7 +178,7 @@ export const AdminRelatorios: React.FC<{ context: AdminContextResponse }> = ({ c
         </button>
         <strong>{data ? cap(data.label) : ""}</strong>
         {data && <span className="rel-vs">comparado a {data.previous.label}</span>}
-        {loading && <Loader2 size={15} className="wa-spin" aria-label="Carregando" />}
+        {loading && <LoaderCircle size={15} className="wa-spin" aria-label="Carregando" />}
       </div>
 
       {popupBlocked && (

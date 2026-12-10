@@ -4,10 +4,10 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   BellRing,
   CalendarPlus,
-  CheckCircle2,
+  CircleCheck,
   Clock3,
   Copy,
-  FileCheck2,
+  FileCheckCorner,
   FlaskConical,
   LogIn,
   MessageSquareText,
@@ -56,7 +56,7 @@ const TASK_ICON: Record<TarefaRecepcao["kind"], React.ComponentType<{ size?: num
   agendar_retorno: CalendarPlus,
   cobrar: Wallet,
   encaminhamento: MessageSquareText,
-  exame_entregar: FileCheck2,
+  exame_entregar: FileCheckCorner,
   exame_retorno: CalendarPlus,
 };
 
@@ -521,7 +521,7 @@ export const AdminAtendimentos: React.FC<{
                 </header>
                 {tarefasAbertas.length === 0 ? (
                   <p className="at-side-empty">
-                    <CheckCircle2 size={18} /> Tudo em dia. O que o profissional pedir no fim da consulta aparece aqui.
+                    <CircleCheck size={18} /> Tudo em dia. O que o profissional pedir no fim da consulta aparece aqui.
                   </p>
                 ) : (
                   <ul className="at-task-list">
@@ -558,7 +558,7 @@ export const AdminAtendimentos: React.FC<{
                               disabled={busy === t.id}
                               onClick={() => void act(t.id, () => api.fila.concluirTarefa(t.id), "Tarefa concluída.")}
                             >
-                              <CheckCircle2 size={16} />
+                              <CircleCheck size={16} />
                             </button>
                           </div>
                         </li>

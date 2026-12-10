@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { FileText, Loader2, Paperclip, Trash2, Upload } from "lucide-react";
+import { FileText, LoaderCircle, Paperclip, Trash, Upload } from "lucide-react";
 import { api, ApiError, type Anexo } from "../lib/api";
 import { fileToBase64 } from "./ExamesPanel";
 
@@ -107,7 +107,7 @@ export const AnexosPanel: React.FC<{
           void enviar(e.dataTransfer.files);
         }}
       >
-        {busy ? <Loader2 size={18} className="wa-spin" /> : <Upload size={18} />}
+        {busy ? <LoaderCircle size={18} className="wa-spin" /> : <Upload size={18} />}
         <span>
           <strong>{busy ? "Enviando…" : "Anexar arquivo"}</strong>
           <span>Foto, laudo ou documento. PDF, JPG ou PNG até 8 MB. Pode arrastar para cá.</span>
@@ -122,7 +122,7 @@ export const AnexosPanel: React.FC<{
 
       {anexos === null ? (
         <p className="anx-empty">
-          <Loader2 size={14} className="wa-spin" /> Carregando…
+          <LoaderCircle size={14} className="wa-spin" /> Carregando…
         </p>
       ) : anexos.length === 0 ? (
         <p className="anx-empty">
@@ -160,7 +160,7 @@ export const AnexosPanel: React.FC<{
                     </div>
                   ) : (
                     <button type="button" className="pulso-icon-btn anx-del" aria-label={`Apagar ${a.fileName}`} onClick={() => setApagar(a.id)}>
-                      <Trash2 size={15} />
+                      <Trash size={15} />
                     </button>
                   ))}
               </li>

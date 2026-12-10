@@ -4,12 +4,12 @@ import { ClinicIcon, type ClinicTone } from "../components/ClinicStat";
 import type { ClinicIconName } from "../lib/clinic-icons";
 import {
   Check,
-  CheckCircle2,
+  CircleCheck,
   Copy,
   MessageCircle,
   RefreshCw,
   Send,
-  XCircle,
+  CircleX,
 } from "lucide-react";
 import { api, ApiError, formatCurrency, formatDateBr, type AdminContextResponse } from "../lib/api";
 import { navigate } from "../lib/router";
@@ -430,7 +430,7 @@ export const AdminRadar: React.FC<{
                       disabled={busyId === item.id}
                       onClick={() => handleLogOutcome(item, "recovered")}
                     >
-                      <CheckCircle2 size={14} /> Marcar recuperado
+                      <CircleCheck size={14} /> Marcar recuperado
                     </button>
                     <button
                       type="button"
@@ -439,7 +439,7 @@ export const AdminRadar: React.FC<{
                       onClick={() => handleLogOutcome(item, "dismissed")}
                       title="Dispensar"
                     >
-                      <XCircle size={14} />
+                      <CircleX size={14} />
                     </button>
                   </div>
                 </div>
