@@ -71,3 +71,12 @@ Medição congelada em Chrome real via `scripts/perf/measure.mjs` (cache desliga
 | 8 | Remover fetch duplicado de transações/studio no Financeiro e adiar `payers` na Agenda | `routes-growth.mjs`, `PixDaClinica`, `AdminFinance`, `AdminAgenda` | 2785KB/33176ms · 2994KB/33377ms | 2776KB/33100ms · 2986KB/33313ms | **kept** (-3 reqs, -9 KB) |
 | 9 | Quantizar `public/favicon-64.png` (8.030 B → 1.500 B) | `public/favicon-64.png` | 2776KB/33100ms · 2986KB/33313ms | 2687KB/32943ms · 2897KB/33533ms | **kept** (-89 KB/viewport) |
 | 10 | Desacoplar `EXAME_STATUS_LABEL`/`fileToBase64` de `ExamesPanel` e sincronizar carga inicial do Financeiro | `src/lib/exames-utils.ts`, `ExamesPanel`, `AdminFinance` e chamadores | 2687KB/32943ms · 2897KB/33533ms | 2681KB/33308ms · 2891KB/34007ms | **kept** (CLS desktop 0,600 → 0,076) |
+
+## Medição Combinada Pós-Integração (`frame/v2`, todas as trilhas)
+
+Comparado à linha de base original (`37129cc`, antes da especialização odontológica e otimizações):
+
+| Viewport | Original (`37129cc`) | Integrado (`frame/v2`) | Redução | Max CLS | Erros |
+| --- | --- | --- | ---: | ---: | ---: |
+| **Mobile (390×844)** | `18.538 KB` / `324 req` / `112.445 ms` | `2.840 KB` / `251 req` / `35.455 ms` | **-84,7% bytes / -68,5% tempo** | `0,0009` | `0` |
+| **Desktop (1440×900)** | `18.748 KB` / `338 req` / `113.096 ms` | `2.867 KB` / `252 req` / `35.599 ms` | **-84,7% bytes / -68,5% tempo** | `0,0003` | `0` |

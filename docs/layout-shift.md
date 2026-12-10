@@ -10,7 +10,7 @@ Medição realizada com `scripts/perf/measure.mjs` em Chromium real (`390×844` 
 | CLS máximo mobile (14 páginas) | `0.1738` (`/admin/atendimentos`) | `0.0009` (`/admin/agenda` `0.001`, demais `0.000`) | `-99.48%` |
 | CLS interativo (`BookingDrawer`) | — | `0.0000` | — |
 | CLS interativo (`Receber` modal) | — | `0.0003` | — |
-| Peso total transferido (desktop / mobile) | `17.518 KB` / `17.309 KB` | `12.266 KB` / `12.194 KB` | `-30.0%` |
+| Peso total transferido integrado (desktop / mobile vs `37129cc`) | `18.748 KB` / `18.538 KB` | `2.867 KB` / `2.840 KB` | `-84.7%` |
 | CSS (`src/styles/*.css`) | `18.294` linhas em 31 arquivos | `6.564` linhas em 6 arquivos | `-64.1%` |
 
 ## Achados, causa raiz e correção por tela

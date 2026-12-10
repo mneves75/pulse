@@ -12,7 +12,7 @@ function formatCurrency(cents) {
     currency: "BRL",
   });
 }
-import { crc16ccitt, generatePixPayload, verifyPixPayload } from "../../server/pix.mjs";
+import { crc16ccitt, detectPixKeyType, generatePixPayload, generatePixQr, verifyPixPayload } from "../../server/pix.mjs";
 import { generateAppointmentIcs } from "../../server/ics.mjs";
 import { computeAvailableSlots, isProfessionalSlotFree } from "../../server/routes-public.mjs";
 import { bootApp, entrarComoDemo } from "./helpers/app.mjs";
@@ -59,7 +59,19 @@ test("Propriedade (fast-check): reaisToCents, formatCurrency e splitInstallments
   );
 });
 
-test("Propriedade (fast-check): Pix EMVCo gera payload valido, CRC16 detecta adulteracao e valor em centavos faz round-trip", () => {
+test("Propriedade (fast-check): Pix EMVCo gera payload valido, QR PNG, detecta tipo e CRC16 barra adulteracao", async () => {
+  assert.equal(detectPixKeyType("12345678909"), "cpf");
+  assert.equal(detectPixKeyType("clinica@pulso.med.br"), "email");
+  assert.equal(detectPixKeyType("+5511999998888"), "telefone");
+  const qr = await generatePixQr({
+    key: "clinica@pulso.med.br",
+    merchantName: "Clinica Sorriso Demo",
+    merchantCity: "Brasilia",
+    amountCents: 8000,
+    txid: "PULSOE2E01",
+  });
+  assert.ok(qr.qrDataUrl.startsWith("data:image/png;base64,"));
+  assert.equal(verifyPixPayload(qr.payload), true);
   const digits = (n) => fc.stringMatching(new RegExp(`^\\d{${n}}$`));
   const keyArb = fc.oneof(
     fc.record({ key: digits(11), keyType: fc.constant("cpf") }),
