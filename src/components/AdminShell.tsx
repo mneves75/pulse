@@ -1,15 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
-  Building2,
   CalendarClock,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   ExternalLink,
-  HeartHandshake,
   Kanban,
-  Landmark,
   LogOut,
   Menu,
   MessageCircle,
@@ -18,7 +15,6 @@ import {
   Moon,
   Palette,
   Settings,
-  BookOpenCheck,
   UserCog,
   Radar,
   Search,
@@ -27,19 +23,18 @@ import {
   Wallet,
   X,
   Stethoscope,
-  BarChart3,
-  FileCheck2,
-  FileSignature,
+  ChartColumn,
+  FilePenLine,
   Sparkles,
 } from "lucide-react";
 import { api, type AuthUser, type ClinicBrief } from "../lib/api";
+import { Dialog, DialogBackdrop, DialogContent, DialogTitle } from "@ui-sdk/react/dialog";
 import { SPACES, type Access } from "../lib/spaces";
 import { adminPathFor, navigate, type AdminSection } from "../lib/router";
 import { PulsoLogo } from "./PulsoLogo";
 
 export interface AdminShellBadges {
   riskCount?: number;
-  susChangesCount?: number;
 }
 
 interface AdminShellProps {
@@ -52,7 +47,7 @@ interface AdminShellProps {
   onSelectClinic: (clinicId: string) => void;
   onToggleTheme: () => void;
   onLogout: () => void;
-  /** Espaco de trabalho atual (Recepcao, Enfermagem, Consultorio, Gestao) e os acessos da pessoa. */
+  /** Espaco de trabalho atual (Recepcao, Auxiliar, Consultorio, Gestao) e os acessos da pessoa. */
   space: Access;
   accesses: Access[];
   onSpaceChange: (space: Access) => void;
@@ -78,7 +73,7 @@ const ALL_NAV_ITEMS: NavDef[] = [
   {
     id: "atendimentos",
     label: "Atendimentos",
-    shortDesc: "Fila do dia, escuta inicial, exames e tarefas",
+    shortDesc: "Fila do dia, exames e tarefas",
     group: "operacao",
     icon: ListOrdered,
   },
@@ -127,37 +122,23 @@ const ALL_NAV_ITEMS: NavDef[] = [
   {
     id: "servicos",
     label: "Serviços",
-    shortDesc: "Consultas, exames e procedimentos, com preço e código SUS",
+    shortDesc: "Procedimentos da clínica, com preço, sinal e duração",
     group: "faturamento",
     icon: Stethoscope,
   },
   {
     id: "contratos",
     label: "Contratos",
-    shortDesc: "Pacotes de pacientes e contratos com convênio e prefeitura",
+    shortDesc: "Tratamentos parcelados e contratos com convênio",
     group: "faturamento",
-    icon: FileSignature,
+    icon: FilePenLine,
   },
   {
     id: "relatorios",
     label: "Relatórios",
     shortDesc: "O mês da clínica: atendimentos, faltas, dinheiro e equipe",
     group: "faturamento",
-    icon: BarChart3,
-  },
-  {
-    id: "sus",
-    label: "Radar SUS",
-    shortDesc: "Diff mensal DATASUS, anti-glosa e edital A4",
-    group: "faturamento",
-    icon: Landmark,
-  },
-  {
-    id: "bpa",
-    label: "BPA automático",
-    shortDesc: "Faturamento SUS da prefeitura: o arquivo do mês sai dos atendimentos",
-    group: "faturamento",
-    icon: FileCheck2,
+    icon: ChartColumn,
   },
   {
     id: "site",
@@ -165,27 +146,6 @@ const ALL_NAV_ITEMS: NavDef[] = [
     shortDesc: "Editor split-screen da Landing Page pública",
     group: "crescimento",
     icon: Palette,
-  },
-  {
-    id: "agencia",
-    label: "Agência & API",
-    shortDesc: "Clonar clínicas-demo, chaves API v1 e webhooks",
-    group: "crescimento",
-    icon: Building2,
-  },
-  {
-    id: "pedagio",
-    label: "Pedágio",
-    shortDesc: "Siga no X, entre no site e, se ajudou, um cafezinho",
-    group: "crescimento",
-    icon: HeartHandshake,
-  },
-  {
-    id: "consulta",
-    label: "Consulta SUS",
-    shortDesc: "CID-10, procedimentos SIGTAP e se o SUS aceita",
-    group: "pacientes",
-    icon: BookOpenCheck,
   },
   {
     id: "perfil",
@@ -204,7 +164,7 @@ const ALL_NAV_ITEMS: NavDef[] = [
   {
     id: "configuracoes",
     label: "Configurações",
-    shortDesc: "Funcionários, WhatsApp, atendimento e IA",
+    shortDesc: "Funcionários, WhatsApp, IA, chaves de API e webhooks",
     group: "sistema",
     icon: Settings,
   },
@@ -213,7 +173,7 @@ const ALL_NAV_ITEMS: NavDef[] = [
 const GROUP_LABELS: Record<NavDef["group"], string> = {
   operacao: "Operação",
   pacientes: "Pacientes",
-  faturamento: "Caixa & SUS",
+  faturamento: "Caixa & Contratos",
   crescimento: "Crescimento",
   sistema: "Sistema",
 };
@@ -304,10 +264,10 @@ export const AdminShell: React.FC<AdminShellProps> = ({
     }
   }, [cmdOpen]);
 
-  const clinicSlug = clinic?.slug || clinics[0]?.slug || "dra-helena-vilar";
+  const clinicSlug = clinic?.slug || clinics[0]?.slug || "clinica-sorriso-demo";
   const activeNav = NAV_ITEMS.find((item) => item.id === section) || NAV_ITEMS[0];
 
-  // Busca de verdade: pacientes e, para quem atende, CID e procedimento SUS.
+  // Busca de verdade: pacientes da clínica.
   useEffect(() => {
     const q = cmdQuery.trim();
     if (!cmdOpen || q.length < 2) {
@@ -332,29 +292,13 @@ export const AdminShell: React.FC<AdminShellProps> = ({
       } catch {
         /* sem acesso ou sem rede */
       }
-      if (space !== "recepcao" && space !== "gestao") {
-        try {
-          const r = (await api.sus.search({ q, type: "all", limit: 4 })) as unknown as {
-            procedures?: Array<{ codigo: string; codigoFormatado: string; descricao: string }>;
-            cids?: Array<{ codigo: string; descricao: string }>;
-          };
-          for (const c of (r.cids || []).slice(0, 4)) {
-            hits.push({ id: `cid-${c.codigo}`, group: "CID-10", label: c.descricao, sub: "Ver na Consulta SUS", run: () => navigate(`/admin/consulta/${encodeURIComponent(c.codigo)}`) });
-          }
-          for (const p of (r.procedures || []).slice(0, 4)) {
-            hits.push({ id: `sig-${p.codigo}`, group: "SIGTAP", label: p.descricao, sub: p.codigoFormatado, run: () => navigate(`/admin/consulta/${encodeURIComponent(p.codigo)}`) });
-          }
-        } catch {
-          /* base SUS fora do ar */
-        }
-      }
       if (alive) setRemoteHits(hits);
     }, 220);
     return () => {
       alive = false;
       window.clearTimeout(t);
     };
-  }, [cmdQuery, cmdOpen, space]);
+  }, [cmdQuery, cmdOpen]);
 
   const commandActions = useMemo(() => {
     const list: Array<{
@@ -443,16 +387,20 @@ export const AdminShell: React.FC<AdminShellProps> = ({
     if (id === "radar" && badges?.riskCount && badges.riskCount > 0) {
       return <span className="fx-nav-badge">{badges.riskCount}</span>;
     }
-    if (id === "sus" && badges?.susChangesCount && badges.susChangesCount > 0) {
-      return <span className="fx-nav-badge">{badges.susChangesCount}</span>;
-    }
     return null;
   };
 
   const groups = (["operacao", "pacientes", "faturamento", "crescimento", "sistema"] as NavDef["group"][]).filter((g) => NAV_ITEMS.some((i) => i.group === g));
+  const clinicStyle = useMemo(() => {
+    const raw = clinic?.primaryColor?.trim();
+    if (raw && /^#[0-9a-fA-F]{6}$/.test(raw)) {
+      return { "--clinic-accent": raw } as React.CSSProperties;
+    }
+    return undefined;
+  }, [clinic?.primaryColor]);
 
   return (
-    <div className={`pulso-shell fx-shell${mini ? " is-mini" : ""}`}>
+    <div className={`pulso-shell fx-shell${mini ? " is-mini" : ""}`} style={clinicStyle}>
       {mobileOpen && (
         <button
           type="button"
@@ -462,24 +410,34 @@ export const AdminShell: React.FC<AdminShellProps> = ({
         />
       )}
 
-      {/* ================= SIDEBAR ESCURA (ESTILO FLUX + MEDIX) ================= */}
       <div className={`pulso-sidebar-wrap fx-sidebar-wrap${mobileOpen ? " is-mobile-open" : ""}`}>
         <aside className="pulso-sidebar fx-sidebar" aria-label="Navegação principal">
           <div className="fx-brand-row">
-            <button
-              type="button"
-              className="fx-brand-btn"
-              onClick={() => {
-                navigate(adminPathFor("dashboard"));
-                setMobileOpen(false);
-              }}
-              title="Pulso — Raio-X do Dia"
-            >
-              <span className="fx-brand-mark" aria-hidden="true">
-                <PulsoLogo size={18} />
+            <label className="px-clinic" title={clinic?.name || "Clínica"}>
+              <span className={`px-clinic-avatar${clinic?.logoUrl ? " has-logo" : ""}`} aria-hidden="true">
+                {clinic?.logoUrl ? <img src={clinic.logoUrl} alt="" /> : getInitials(clinic?.name || user.name)}
               </span>
-              {!mini && <span className="fx-brand-name">Pulso</span>}
-            </button>
+              {!mini && (
+                <span className="px-clinic-meta">
+                  <span className="px-clinic-name">{clinic?.name || "Clínica"}</span>
+                  <span className="px-clinic-sub">{clinic?.specialty || user.email}</span>
+                </span>
+              )}
+              {!mini && clinics.length > 1 && <ChevronDown size={15} className="px-clinic-chev" aria-hidden="true" />}
+              <select
+                className="px-clinic-select"
+                aria-label="Selecionar clínica ativa"
+                value={clinic?.id || ""}
+                onChange={(e) => onSelectClinic(e.target.value)}
+                disabled={clinics.length < 2}
+              >
+                {clinics.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            </label>
             <button
               type="button"
               className="px-icon-btn px-collapse"
@@ -490,32 +448,6 @@ export const AdminShell: React.FC<AdminShellProps> = ({
               {mini ? <ChevronRight size={16} /> : <ChevronLeft size={16} />}
             </button>
           </div>
-
-          <label className="px-clinic" title={clinic?.name}>
-            <span className={`px-clinic-avatar${clinic?.logoUrl ? " has-logo" : ""}`} aria-hidden="true">
-              {clinic?.logoUrl ? <img src={clinic.logoUrl} alt="" /> : getInitials(clinic?.name || user.name)}
-            </span>
-            {!mini && (
-              <span className="px-clinic-meta">
-                <span className="px-clinic-name">{clinic?.name || "Clínica"}</span>
-                <span className="px-clinic-sub">{clinic?.specialty || user.email}</span>
-              </span>
-            )}
-            {!mini && clinics.length > 1 && <ChevronDown size={15} className="px-clinic-chev" aria-hidden="true" />}
-            <select
-              className="px-clinic-select"
-              aria-label="Selecionar clínica ativa"
-              value={clinic?.id || ""}
-              onChange={(e) => onSelectClinic(e.target.value)}
-              disabled={clinics.length < 2}
-            >
-              {clinics.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-          </label>
 
           <button
             type="button"
@@ -609,65 +541,68 @@ export const AdminShell: React.FC<AdminShellProps> = ({
             ))}
           </nav>
 
-          <div className="px-foot">
-            {tvOk && (
-            <a
-              href={`/tv/${clinicSlug}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="px-icon-btn"
-              title="Abrir Modo TV da Recepção"
-              aria-label="Abrir Modo TV da Recepção"
-            >
-              <Tv size={16} strokeWidth={1.9} />
-            </a>
+          <div className="px-foot-wrap">
+            <div className="px-foot">
+              {tvOk && (
+              <a
+                href={`/tv/${clinicSlug}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-icon-btn"
+                title="Abrir Modo TV da Recepção"
+                aria-label="Abrir Modo TV da Recepção"
+              >
+                <Tv size={16} strokeWidth={1.9} />
+              </a>
+              )}
+              <a
+                href={`/c/${clinicSlug}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-icon-btn"
+                title="Abrir site público da clínica"
+                aria-label="Abrir site público da clínica"
+              >
+                <ExternalLink size={16} strokeWidth={1.9} />
+              </a>
+              <button
+                type="button"
+                className="px-icon-btn"
+                onClick={onToggleTheme}
+                title={theme === "dark" ? "Ativar tema claro" : "Ativar tema escuro"}
+                aria-label={theme === "dark" ? "Ativar tema claro" : "Ativar tema escuro"}
+              >
+                {theme === "dark" ? <Sun size={16} strokeWidth={1.9} /> : <Moon size={16} strokeWidth={1.9} />}
+              </button>
+              <button type="button" className="px-icon-btn" onClick={onLogout} title="Sair do painel" aria-label="Sair do painel">
+                <LogOut size={16} strokeWidth={1.9} />
+              </button>
+            </div>
+            {!mini && (
+              <a
+                href={adminPathFor("dashboard")}
+                className="px-pulso-subtle"
+                onClick={(e) => {
+                  e.preventDefault();
+                  navigate(adminPathFor("dashboard"));
+                  setMobileOpen(false);
+                }}
+              >
+                <PulsoLogo size={10} />
+                <span>Pulso Odonto</span>
+              </a>
             )}
-            <a
-              href={`/c/${clinicSlug}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="px-icon-btn"
-              title="Abrir site público da clínica"
-              aria-label="Abrir site público da clínica"
-            >
-              <ExternalLink size={16} strokeWidth={1.9} />
-            </a>
-            <button
-              type="button"
-              className="px-icon-btn"
-              onClick={onToggleTheme}
-              title={theme === "dark" ? "Ativar tema claro" : "Ativar tema escuro"}
-              aria-label={theme === "dark" ? "Ativar tema claro" : "Ativar tema escuro"}
-            >
-              {theme === "dark" ? <Sun size={16} strokeWidth={1.9} /> : <Moon size={16} strokeWidth={1.9} />}
-            </button>
-            <button
-              type="button"
-              className="px-icon-btn"
-              onClick={() => window.dispatchEvent(new Event("pulso:novidades"))}
-              title="Novidades desta versão"
-              aria-label="Novidades desta versão"
-            >
-              <Sparkles size={16} strokeWidth={1.9} />
-            </button>
-            <button type="button" className="px-icon-btn" onClick={onLogout} title="Sair do painel" aria-label="Sair do painel">
-              <LogOut size={16} strokeWidth={1.9} />
-            </button>
           </div>
         </aside>
       </div>
 
-      {/* ================= CANVAS PRINCIPAL ================= */}
       <div className="fx-content-col">
         <header className="px-mobile-bar">
           <button type="button" className="px-icon-btn" onClick={() => setMobileOpen(true)} aria-label="Abrir navegação">
             <Menu size={18} strokeWidth={1.9} />
           </button>
           <span className="px-mobile-title">
-            <span className="fx-brand-mark" aria-hidden="true">
-              <PulsoLogo size={15} />
-            </span>
-            {activeNav.label}
+            {clinic?.name || activeNav.label}
           </span>
           <button
             type="button"
@@ -687,77 +622,68 @@ export const AdminShell: React.FC<AdminShellProps> = ({
         </main>
       </div>
 
-      {/* ================= COMMAND PALETTE (CTRL+K) ================= */}
-      {cmdOpen && (
-        <div
-          className="cmd-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Busca rápida e comandos"
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget) setCmdOpen(false);
-          }}
-        >
-          <div className="cmd-dialog">
-            <div className="cmd-search-bar">
-              <Search size={18} strokeWidth={1.9} />
-              <input
-                ref={cmdInputRef}
-                className="cmd-input"
-                type="text"
-                placeholder={space === "gestao" ? "Paciente, tela, clínica ou ação..." : space === "recepcao" ? "Paciente ou tela..." : "Paciente, CID, procedimento SUS ou tela..."}
-                value={cmdQuery}
-                onChange={(e) => setCmdQuery(e.target.value)}
-                onKeyDown={handleCmdKeyDown}
-              />
-              <button
-                type="button"
-                className="pulso-icon-btn"
-                onClick={() => setCmdOpen(false)}
-                aria-label="Fechar busca rápida"
-              >
-                <X size={16} strokeWidth={1.8} />
-              </button>
-            </div>
-
-            <div className="cmd-list" role="listbox">
-              {commandActions.length === 0 ? (
-                <div style={{ padding: "24px 16px", color: "var(--tinta-2)" }}>
-                  Nada encontrado para "{cmdQuery}".
-                </div>
-              ) : (
-                commandActions.map((act, idx) => (
-                  <button
-                    key={act.id}
-                    type="button"
-                    role="option"
-                    aria-selected={idx === cmdIndex}
-                    className={`cmd-item${idx === cmdIndex ? " is-selected" : ""}`}
-                    onMouseEnter={() => setCmdIndex(idx)}
-                    onClick={() => {
-                      act.run();
-                      setCmdOpen(false);
-                    }}
-                  >
-                    <span className="cmd-item-left">
-                      <span style={{ display: "flex", flexDirection: "column" }}>
-                        <strong>{act.label}</strong>
-                        <span className="cmd-item-sub">{act.sub}</span>
-                      </span>
-                    </span>
-                    <span className="badge badge-neutro">{act.group}</span>
-                  </button>
-                ))
-              )}
-            </div>
-
-            <div className="cmd-footer">
-              <span>Use ↑ ↓ para navegar e Enter para abrir</span>
-              <span className="mono">Esc fecha</span>
-            </div>
+      <Dialog open={cmdOpen} onOpenChange={setCmdOpen}>
+        <DialogBackdrop className="cmd-backdrop" />
+        <DialogContent className="cmd-dialog" aria-label="Busca rápida e comandos">
+          <DialogTitle className="sr-only">Busca rápida e comandos</DialogTitle>
+          <div className="cmd-search-bar">
+            <Search size={18} strokeWidth={1.9} aria-hidden="true" />
+            <input
+              ref={cmdInputRef}
+              className="cmd-input"
+              type="text"
+              placeholder={space === "gestao" ? "Paciente, tela, clínica ou ação..." : "Paciente ou tela..."}
+              value={cmdQuery}
+              onChange={(e) => setCmdQuery(e.target.value)}
+              onKeyDown={handleCmdKeyDown}
+            />
+            <button
+              type="button"
+              className="pulso-icon-btn"
+              onClick={() => setCmdOpen(false)}
+              aria-label="Fechar busca rápida"
+            >
+              <X size={16} strokeWidth={1.8} />
+            </button>
           </div>
-        </div>
-      )}
+
+          <div className="cmd-list" role="listbox">
+            {commandActions.length === 0 ? (
+              <div style={{ padding: "24px 16px", color: "var(--tinta-2)" }}>
+                Nada encontrado para "{cmdQuery}".
+              </div>
+            ) : (
+              commandActions.map((act, idx) => (
+                <button
+                  key={act.id}
+                  type="button"
+                  role="option"
+                  aria-selected={idx === cmdIndex}
+                  className={`cmd-item${idx === cmdIndex ? " is-selected" : ""}`}
+                  onMouseEnter={() => setCmdIndex(idx)}
+                  onClick={() => {
+                    act.run();
+                    setCmdOpen(false);
+                  }}
+                >
+                  <span className="cmd-item-left">
+                    <span style={{ display: "flex", flexDirection: "column" }}>
+                      <strong>{act.label}</strong>
+                      <span className="cmd-item-sub">{act.sub}</span>
+                    </span>
+                  </span>
+                  <span className="badge badge-neutro">{act.group}</span>
+                </button>
+              ))
+            )}
+          </div>
+
+          <div className="cmd-footer">
+            <span>Use ↑ ↓ para navegar e Enter para abrir</span>
+            <span className="mono">Esc fecha</span>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 };

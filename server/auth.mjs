@@ -13,20 +13,25 @@ import {
   verifyPasswordAsync,
 } from "./db.mjs";
 import {
+  DEMO_CLINIC_ID,
   DEMO_EMAIL,
   LEGACY_DEMO_PASSWORD,
   demoPassword,
   audit,
   checkSetupToken,
   getClientIp,
+  getRateLimitIpKey,
   getSessionPolicy,
   getSetupToken,
+  hasNonStringField,
   isDemoEnabled,
+  isPlainObject,
   isSetupTokenRequired,
   lembrarOrigem,
 } from "./security.mjs";
 
 import { decryptSecret, encryptSecret } from "./secrets.mjs";
+import { getSessionState, getTotpState, transition } from "./estados.mjs";
 import {
   buildOtpAuthUri,
   generateRecoveryCodes,
@@ -60,19 +65,22 @@ export function createRateLimiter({
     }
   }
 
+  const resolveMax = () => (typeof maxAttempts === "function" ? Math.max(1, Number(maxAttempts()) || 1) : maxAttempts);
+
   return {
     check(key) {
       const now = Date.now();
       cleanup(now);
+      const limit = resolveMax();
       const entry = buckets.get(key);
       if (!entry || now - entry.windowStart >= windowMs) {
-        return { allowed: true, remaining: maxAttempts, retryAfterSec: 0 };
+        return { allowed: true, remaining: limit, retryAfterSec: 0 };
       }
-      if (entry.count >= maxAttempts) {
+      if (entry.count >= limit) {
         const retryAfterSec = Math.max(1, Math.ceil((entry.windowStart + windowMs - now) / 1000));
         return { allowed: false, remaining: 0, retryAfterSec };
       }
-      return { allowed: true, remaining: maxAttempts - entry.count, retryAfterSec: 0 };
+      return { allowed: true, remaining: limit - entry.count, retryAfterSec: 0 };
     },
     hit(key) {
       const now = Date.now();
@@ -252,10 +260,10 @@ export function resolveClinicForUser(db, req) {
 }
 
 /*
- * Acessos por equipe (no espirito das lotacoes do PEC/e-SUS APS). Uma pessoa pode ter varios.
+ * Acessos por equipe. Uma pessoa pode ter varios.
  * - recepcao: agenda, fila, conversas, cadastro, tarefas, baixa do pagamento do dia. Nunca prontuario.
- * - enfermagem: fila, escuta inicial, prontuario.
- * - profissional: fila, atendimento, prontuario, exames.
+ * - enfermagem: auxiliar e técnico em saúde bucal (ASB/TSB): fila, prontuario, exames.
+ * - profissional: o dentista: fila, atendimento, prontuario, exames.
  * - gestao: tudo (dono e administrador).
  * O seletor de espaco do painel e so interface: aqui vale a soma dos acessos da pessoa.
  */
@@ -330,9 +338,6 @@ export function isAllowedByAccess(req) {
     return m === "GET";
   }
   if (path.startsWith("/whatsapp/")) return R;
-  if (/^\/sus\/(search|procedures|cids)(\/|$)/.test(path)) return clinical;
-  // Conferir se o SUS aceita o procedimento (idade, sexo, CID, profissão) antes de faturar.
-  if (path === "/sus/validate") return m === "POST" && clinical;
   // Meu perfil: cada pessoa vê e ajusta os próprios dados.
   if (path === "/me/perfil") return m === "GET" || m === "PUT";
   // Minha foto: cada pessoa troca a própria (quem atende troca também a do site).
@@ -576,7 +581,7 @@ const apiKeyFailures = createRateLimiter({ windowMs: 10 * 60 * 1000, maxAttempts
 
 export function createRequireApiKey(db, requiredScope = "read") {
   return function requireApiKey(req, res, next) {
-    const ipKey = `apikey:${getClientIp(req)}`;
+    const ipKey = `apikey:${getRateLimitIpKey(req)}`;
     const limite = apiKeyFailures.check(ipKey);
     if (!limite.allowed) {
       res.setHeader("Retry-After", String(limite.retryAfterSec));
@@ -611,38 +616,21 @@ export function createRequireApiKey(db, requiredScope = "read") {
  */
 /**
  * Equipe de demonstração: uma pessoa de cada acesso na clínica demo, para ver o
- * Pulso como a recepção, a enfermagem e o médico veem. Não têm senha conhecida
+ * Pulso como a recepção, a auxiliar (ASB/TSB) e o dentista veem. Não têm senha conhecida
  * (senha aleatória): só entram pelo botão da demo, e só com o modo demo ligado.
+ * O dentista é um cadastro que o seed já criou na clínica demo.
  */
 export const DEMO_TEAM = {
   recepcao: { id: "usr_demo_recepcao", email: "recepcao@demo.pulso.clinic", name: "Rita Souza", accesses: "recepcao", professionalId: null },
-  enfermagem: { id: "usr_demo_enfermagem", email: "enfermagem@demo.pulso.clinic", name: "Enf. Lia Martins", accesses: "enfermagem", professionalId: null },
-  medico: { id: "usr_demo_medico", email: "medico@demo.pulso.clinic", name: "Dr. Rafael Nogueira", accesses: "profissional", professionalId: "prof_rafael", profSeed: { role: "Cardiologista", cbo: "2251-20", specialtyKey: "cardiologia", registry: "CRM-SP 164210", room: "Consultório 02" } },
-  clinico: { id: "usr_demo_clinico", email: "clinico@demo.pulso.clinic", name: "Dra. Helena Vilar", accesses: "profissional", professionalId: "prof_helena", profSeed: { role: "Médica Clínica", cbo: "2251-25", specialtyKey: "geral", registry: "CRM-SP 148920", room: "Consultório 01" } },
-  cardiologia: { id: "usr_demo_cardiologia", email: "cardiologia@demo.pulso.clinic", name: "Dr. Rafael Nogueira", accesses: "profissional", professionalId: "prof_rafael", profSeed: { role: "Cardiologista", cbo: "2251-20", specialtyKey: "cardiologia", registry: "CRM-SP 164210", room: "Consultório 02" } },
-  dentista: { id: "usr_demo_dentista", email: "dentista@demo.pulso.clinic", name: "Dra. Camila Duarte", accesses: "profissional", professionalId: "prof_camila", profSeed: { role: "Cirurgiã-Dentista", cbo: "2232-08", specialtyKey: "odontologia", registry: "CRO-SP 98421", room: "Consultório Odonto 03" } },
-  fisioterapia: { id: "usr_demo_fisioterapia", email: "fisioterapia@demo.pulso.clinic", name: "Dr. Lucas Andrade", accesses: "profissional", professionalId: "prof_lucas", profSeed: { role: "Fisioterapeuta", cbo: "2236-05", specialtyKey: "fisioterapia", registry: "CREFITO-3 142890-F", room: "Sala Fisio 04" } },
+  enfermagem: { id: "usr_demo_enfermagem", email: "asb@demo.pulso.clinic", name: "Lia Martins", accesses: "enfermagem", professionalId: null },
+  dentista: { id: "usr_demo_dentista", email: "dentista@demo.pulso.clinic", name: "Dr. Rafael Nogueira", accesses: "profissional", professionalId: "prof_rafael" },
 };
-const DEMO_CLINIC_ID = "cli_helena";
 
 function ensureDemoMember(db, key) {
   const p = DEMO_TEAM[key];
   if (!p) return null;
   if (!db.prepare("SELECT 1 FROM clinics WHERE id = ?").get(DEMO_CLINIC_ID)) return null;
-  let prof = p.professionalId ? db.prepare("SELECT id FROM professionals WHERE id = ? AND clinic_id = ?").get(p.professionalId, DEMO_CLINIC_ID) : null;
-  if (p.professionalId && p.profSeed) {
-    const nowProf = new Date().toISOString();
-    if (!prof) {
-      db.prepare(`
-        INSERT INTO professionals (id, clinic_id, name, role, cbo_code, specialty_key, registry, bio, avatar_url, room_name, commission_pct, slot_interval_min, schedule_json, active, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, '', '/clinica/medico-2.webp', ?, 45, 30, '{}', 1, ?)
-      `).run(p.professionalId, DEMO_CLINIC_ID, p.name, p.profSeed.role, p.profSeed.cbo, p.profSeed.specialtyKey, p.profSeed.registry, p.profSeed.room, nowProf);
-      prof = { id: p.professionalId };
-    } else {
-      db.prepare("UPDATE professionals SET cbo_code = COALESCE(NULLIF(cbo_code, ''), ?), specialty_key = COALESCE(NULLIF(specialty_key, ''), ?) WHERE id = ?")
-        .run(p.profSeed.cbo, p.profSeed.specialtyKey, p.professionalId);
-    }
-  }
+  const prof = p.professionalId ? db.prepare("SELECT id FROM professionals WHERE id = ? AND clinic_id = ?").get(p.professionalId, DEMO_CLINIC_ID) : null;
   const now = new Date().toISOString();
   let row = db.prepare("SELECT * FROM users WHERE id = ?").get(p.id);
   if (!row) {
@@ -777,7 +765,7 @@ export function createAuthRouter(db, { rateLimiter = createRateLimiter() } = {})
   });
 
   router.post("/setup", (req, res) => {
-    const ip = getClientIp(req);
+    const ip = getRateLimitIpKey(req);
     const gate = ipLimiter.check(`setup:${ip}`);
     if (!gate.allowed) return tooMany(res, gate.retryAfterSec);
 
@@ -798,6 +786,9 @@ export function createAuthRouter(db, { rateLimiter = createRateLimiter() } = {})
       });
     }
 
+    if (!isPlainObject(req.body) || hasNonStringField(req.body, ["name", "email", "password", "setupToken"])) {
+      return res.status(400).json({ error: "Dados de cadastro inválidos.", code: "INVALID_INPUT" });
+    }
     const name = String(req.body?.name || "").trim().slice(0, 120);
     const email = String(req.body?.email || "").trim().toLowerCase().slice(0, 160);
     const password = String(req.body?.password || "");
@@ -836,7 +827,10 @@ export function createAuthRouter(db, { rateLimiter = createRateLimiter() } = {})
   });
 
   router.post("/login", async (req, res) => {
-    const ip = getClientIp(req);
+    const ip = getRateLimitIpKey(req);
+    if (!isPlainObject(req.body) || hasNonStringField(req.body, ["email", "password", "totpCode"])) {
+      return res.status(400).json({ error: "Dados de login inválidos.", code: "INVALID_INPUT" });
+    }
     const email = String(req.body?.email || "").trim().toLowerCase().slice(0, 160);
     const password = String(req.body?.password || "").slice(0, 256);
     const ipKey = `login-ip:${ip}`;
@@ -937,7 +931,7 @@ export function createAuthRouter(db, { rateLimiter = createRateLimiter() } = {})
       });
     }
 
-    const ip = getClientIp(req);
+    const ip = getRateLimitIpKey(req);
     const rateKey = `demo:${ip}`;
     const gate = rateLimiter.check(rateKey);
     if (!gate.allowed) return tooMany(res, gate.retryAfterSec);
@@ -946,10 +940,10 @@ export function createAuthRouter(db, { rateLimiter = createRateLimiter() } = {})
     const owner = db
       .prepare("SELECT * FROM users WHERE lower(email) = ? AND active = 1 LIMIT 1")
       .get(DEMO_EMAIL);
-    // Entrar como alguém da equipe demo (recepção, enfermagem, médico). Só se a dona demo existe.
+    // Entrar como alguém da equipe demo (recepção, auxiliar, dentista). Só se a dona demo existe.
     const as = String(req.body?.as || "").trim();
     if (as && as !== "gestao" && !DEMO_TEAM[as]) {
-      return res.status(400).json({ error: "Escolha recepção, enfermagem ou médico.", code: "INVALID_DEMO_ROLE" });
+      return res.status(400).json({ error: "Escolha recepção, auxiliar ou dentista.", code: "INVALID_DEMO_ROLE" });
     }
     const demoUser = owner && DEMO_TEAM[as] ? ensureDemoMember(db, as) : owner;
 
@@ -977,6 +971,9 @@ export function createAuthRouter(db, { rateLimiter = createRateLimiter() } = {})
     const session = getSessionUser(db, req);
     if (!session) {
       return res.status(401).json({ error: "Faca login para continuar.", code: "UNAUTHORIZED" });
+    }
+    if (!isPlainObject(req.body) || hasNonStringField(req.body, ["currentPassword", "newPassword"])) {
+      return res.status(400).json({ error: "Dados inválidos.", code: "INVALID_INPUT" });
     }
     const current = String(req.body?.currentPassword || "").slice(0, 256);
     const next = String(req.body?.newPassword || "");
@@ -1055,11 +1052,12 @@ export function createAuthRouter(db, { rateLimiter = createRateLimiter() } = {})
     if (!session || session.locked) {
       return res.status(401).json({ error: "Faça login para continuar.", code: "UNAUTHORIZED" });
     }
-    const row = db.prepare("SELECT id, email, totp_enabled FROM users WHERE id = ?").get(session.user.id);
+    const row = db.prepare("SELECT id, email, totp_enabled, totp_secret_enc FROM users WHERE id = ?").get(session.user.id);
     if (!row) return res.status(404).json({ error: "Usuário não encontrado.", code: "NOT_FOUND" });
-    if (row.totp_enabled) {
-      return res.status(409).json({ error: "O 2FA já está ativo nesta conta. Desative antes de reconfigurar.", code: "TOTP_ALREADY_ENABLED" });
-    }
+    transition("totp", getTotpState(row), "setup", {
+      message: "O 2FA já está ativo nesta conta. Desative antes de reconfigurar.",
+      code: "TOTP_ALREADY_ENABLED",
+    });
     const secret = generateTotpSecret();
     const encrypted = encryptSecret(secret);
     db.prepare("UPDATE users SET totp_secret_enc = ?, totp_enabled = 0, totp_last_step = NULL WHERE id = ?").run(encrypted, row.id);
@@ -1082,9 +1080,10 @@ export function createAuthRouter(db, { rateLimiter = createRateLimiter() } = {})
     if (!row || !row.totp_secret_enc) {
       return res.status(400).json({ error: "Inicie a configuração do 2FA primeiro.", code: "TOTP_NOT_INITIALIZED" });
     }
-    if (row.totp_enabled) {
-      return res.status(409).json({ error: "O 2FA já está ativo nesta conta.", code: "TOTP_ALREADY_ENABLED" });
-    }
+    transition("totp", getTotpState(row), "enable", {
+      message: "O 2FA já está ativo nesta conta.",
+      code: "TOTP_ALREADY_ENABLED",
+    });
     const secret = decryptSecret(row.totp_secret_enc);
     const check = secret ? verifyTotpCode(secret, code) : { valid: false };
     if (!check.valid) {
@@ -1118,9 +1117,11 @@ export function createAuthRouter(db, { rateLimiter = createRateLimiter() } = {})
     if (!gate.allowed) return tooMany(res, gate.retryAfterSec);
 
     const row = db.prepare("SELECT * FROM users WHERE id = ?").get(session.user.id);
-    if (!row || !row.totp_enabled) {
-      return res.status(400).json({ error: "O 2FA não está ativo nesta conta.", code: "TOTP_NOT_ENABLED" });
-    }
+    if (!row) return res.status(404).json({ error: "Usuário não encontrado.", code: "NOT_FOUND" });
+    transition("totp", getTotpState(row), "disable", {
+      message: "O 2FA não está ativo nesta conta.",
+      code: "TOTP_NOT_ENABLED",
+    });
     const pwdOk = await verifyPasswordAsync(currentPassword, row.password_hash);
     if (!pwdOk) {
       accountLimiter.hit(accountKey);
@@ -1157,6 +1158,10 @@ export function createAuthRouter(db, { rateLimiter = createRateLimiter() } = {})
     if (!session) {
       return res.status(401).json({ error: "Sessão não encontrada.", code: "UNAUTHORIZED" });
     }
+    transition("session", getSessionState(session), "lock", {
+      message: "A sessão já está bloqueada.",
+      code: "ALREADY_LOCKED",
+    });
     const nowIso = new Date().toISOString();
     const reason = String(req.body?.reason || "manual").slice(0, 40);
     db.prepare("UPDATE sessions SET locked_at = ? WHERE id = ?").run(nowIso, session.sessionId);
@@ -1169,6 +1174,10 @@ export function createAuthRouter(db, { rateLimiter = createRateLimiter() } = {})
     if (!session) {
       return res.status(401).json({ error: "Sessão expirada. Faça login novamente.", code: "UNAUTHORIZED" });
     }
+    transition("session", getSessionState(session), "unlock", {
+      message: "A sessão não está bloqueada.",
+      code: "NOT_LOCKED",
+    });
     const password = String(req.body?.password || "").slice(0, 256);
     const totpCode = String(req.body?.totpCode || "").trim();
     const accountKey = `login-acct:${String(session.user.email).toLowerCase()}`;
@@ -1216,4 +1225,76 @@ export function createAuthRouter(db, { rateLimiter = createRateLimiter() } = {})
   });
 
   return router;
+}
+
+/** Retorna true quando o usuário está restrito à própria carteira profissional (`professional_scope = 'own'`). */
+export function isRestrictedToOwnProfessional(req) {
+  if (req.clinic?.professional_scope !== "own") return false;
+  if (!req.professionalId) return false;
+  const a = req.clinicAccesses || new Set();
+  if (a.has("gestao") || a.has("recepcao") || a.has("enfermagem")) return false;
+  return a.has("profissional");
+}
+
+/** Busca acesso emergencial (break-glass) ativo para usuário+paciente na clínica. */
+export function getActiveBreakGlass(db, clinicId, userId, patientId) {
+  if (!userId || !patientId) return null;
+  return (
+    db
+      .prepare(`
+        SELECT * FROM break_glass_access
+        WHERE clinic_id = ? AND user_id = ? AND patient_id = ? AND expires_at > ?
+        ORDER BY expires_at DESC LIMIT 1
+      `)
+      .get(clinicId, userId, patientId, new Date().toISOString()) || null
+  );
+}
+
+/** Verifica se o profissional já tem consulta ou evolução regular (sem break-glass) vinculada ao paciente. */
+export function professionalCanAccessPatient(db, clinicId, professionalId, patientId) {
+  if (!professionalId || !patientId) return false;
+  const hasAppt = db
+    .prepare("SELECT 1 FROM appointments WHERE clinic_id = ? AND professional_id = ? AND patient_id = ? LIMIT 1")
+    .get(clinicId, professionalId, patientId);
+  if (hasAppt) return true;
+  const hasNote = db
+    .prepare("SELECT 1 FROM clinical_notes WHERE clinic_id = ? AND professional_id = ? AND patient_id = ? AND COALESCE(via_break_glass, 0) = 0 LIMIT 1")
+    .get(clinicId, professionalId, patientId);
+  return Boolean(hasNote);
+}
+
+/**
+ * Garante a política de carteira `own` + break-glass auditado em qualquer rota clínica por paciente.
+ * Retorna `true` se permitido; se negado, responde HTTP 403 e retorna `false`.
+ */
+export function enforcePatientScope(db, req, res, patientId, { professionalId = req.professionalId, auditDeny = true, auditBreakGlass = true } = {}) {
+  if (!isRestrictedToOwnProfessional(req) || !patientId) return true;
+  const clinicId = req.clinic?.id;
+  if (professionalCanAccessPatient(db, clinicId, professionalId, patientId)) return true;
+  const bg = getActiveBreakGlass(db, clinicId, req.user?.id, patientId);
+  if (bg) {
+    if (auditBreakGlass) {
+      audit(db, req, "patient.read_break_glass", {
+        userId: req.user?.id,
+        clinicId,
+        status: 200,
+        meta: { patientId, breakGlassId: bg.id, expiresAt: bg.expires_at, path: req.path, method: req.method },
+      });
+    }
+    return true;
+  }
+  if (auditDeny) {
+    audit(db, req, "patient.read_denied_scope", {
+      userId: req.user?.id,
+      clinicId,
+      status: 403,
+      meta: { patientId, professionalId },
+    });
+  }
+  res.status(403).json({
+    error: "Paciente fora da sua carteira profissional. Utilize o acesso emergencial (break-glass) com justificativa auditada se necessário.",
+    code: "PROFESSIONAL_SCOPE_RESTRICTED",
+    breakGlassAvailable: true,
+  });
+  return false;
 }

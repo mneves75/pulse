@@ -10,13 +10,13 @@ type ClinicInfo = { name: string; address?: string; city?: string; state?: strin
 
 const THEME = {
   font: "Georgia, 'Times New Roman', serif",
-  pageBg: "#fcfbf8",
-  text: "#1c1917",
+  pageBg: "#ffffff",
+  text: "#18181b",
   accent: "#334155",
-  headerBg: "#f4f1ea",
-  headerBorder: "#1c1917",
-  cardBg: "#f7f5ef",
-  cardBorder: "#d6d3cd",
+  headerBg: "#f8fafc",
+  headerBorder: "#cbd5e1",
+  cardBg: "#f8fafc",
+  cardBorder: "#e2e8f0",
 };
 
 const money = (cents: number) => (Number(cents || 0) / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
@@ -32,14 +32,14 @@ const METHOD_LABEL: Record<string, string> = {
   transferencia: "transferência bancária",
 };
 
-const CLIENT_LABEL: Record<string, string> = { convenio: "Convênio", prefeitura: "Prefeitura", empresa: "Empresa" };
+const CLIENT_LABEL: Record<string, string> = { convenio: "Convênio", empresa: "Empresa" };
 
 function itemsTable(c: ContractDetail): string {
   const isPatient = c.kind === "paciente";
   const rows = c.items
     .map(
       (i) => `<tr>
-        <td>${e(i.name)}${i.sigtapCode ? `<div class="mini">SIGTAP ${e(i.sigtapCode)}</div>` : ""}</td>
+        <td>${e(i.name)}</td>
         ${isPatient ? `<td class="r">${i.qty}</td>` : ""}
         <td class="r">${money(i.unitCents)}</td>
         ${isPatient ? `<td class="r">${money(i.unitCents * i.qty)}</td>` : ""}
@@ -145,17 +145,17 @@ export function buildContractHtml(c: ContractDetail, clinic: ClinicInfo): string
     .head strong { color: ${THEME.text}; }
     .foot { position: absolute; bottom: 10mm; left: 22mm; right: 22mm; display: flex; justify-content: space-between;
       border-top: 1px solid #cbd5e1; padding-top: 6px; font-size: 8pt; color: #64748b; }
-    .a4-banner { background: ${THEME.headerBg}; color: ${THEME.text}; border-bottom: 3px solid ${THEME.headerBorder}; padding: 18px 22px; border-radius: 10px; margin-bottom: 18px; }
+    .a4-banner { background: ${THEME.headerBg}; color: ${THEME.text}; border: 1px solid ${THEME.headerBorder}; padding: 18px 22px; border-radius: 6px; margin-bottom: 18px; }
     .a4-banner-sub { opacity: 0.78; font-size: 8.5pt; letter-spacing: 0.08em; text-transform: uppercase; }
     .a4-banner-title { font-size: 16pt; font-weight: 800; margin: 4px 0 0; letter-spacing: -0.02em; }
     .a4-meta-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 0 0 18px; }
-    .a4-meta-card { background: ${THEME.cardBg}; border: 1px solid ${THEME.cardBorder}; border-radius: 8px; padding: 10px 12px; }
+    .a4-meta-card { background: ${THEME.cardBg}; border: 1px solid ${THEME.cardBorder}; border-radius: 6px; padding: 10px 12px; }
     .a4-meta-card span { display: block; font-size: 7.5pt; text-transform: uppercase; letter-spacing: 0.08em; opacity: 0.65; font-weight: 700; }
     .a4-meta-card strong { display: block; font-size: 10.5pt; margin-top: 3px; }
-    .a4-callout { background: ${THEME.cardBg}; border: 1px solid ${THEME.cardBorder}; border-left: 3px solid ${THEME.accent}; border-radius: 0 8px 8px 0; padding: 12px 14px; margin: 12px 0; }
+    .a4-callout { background: ${THEME.cardBg}; border: 1px solid ${THEME.cardBorder}; border-radius: 6px; padding: 12px 14px; margin: 12px 0; }
     .a4-callout p { margin: 0 0 6px; }
     .a4-callout p:last-child { margin: 0; }
-    h3 { font-size: 11pt; font-weight: 800; border-left: 3px solid ${THEME.accent}; padding-left: 10px; margin: 16px 0 8px; text-transform: uppercase; letter-spacing: 0.04em; page-break-after: avoid; }
+    h3 { font-size: 11pt; font-weight: 800; border-bottom: 1px solid ${THEME.cardBorder}; padding-bottom: 4px; margin: 16px 0 8px; text-transform: uppercase; letter-spacing: 0.04em; page-break-after: avoid; }
     p { margin: 0 0 10px; text-align: justify; }
     table.items { width: 100%; border-collapse: collapse; margin: 6px 0 12px; font-size: 9.5pt; page-break-inside: avoid; }
     table.items th { text-align: left; background: ${THEME.headerBg}; padding: 6px 8px; border-bottom: 1px solid ${THEME.cardBorder}; font-size: 8.5pt; text-transform: uppercase; letter-spacing: 0.04em; }

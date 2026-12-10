@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
-import { isDemoEnabled, origemPublica } from "./security.mjs";
+import { createRateLimiter } from "./auth.mjs";
+import { getRateLimitIpKey, hasNonStringField, isDemoEnabled, isPlainObject, origemPublica } from "./security.mjs";
 import { tvChaveDe } from "./fila.mjs";
 import express from "express";
 import {
@@ -12,6 +13,7 @@ import { generateAppointmentIcs } from "./ics.mjs";
 import { generatePixQr } from "./pix.mjs";
 import { dispatchWebhookEvent } from "./webhooks.mjs";
 import { describeIcpNotice, verifyDocumentSignature } from "./icp.mjs";
+import { transition, withImmediateTx } from "./estados.mjs";
 
 const TZ_OFFSET = "-03:00";
 const SAO_PAULO_OFFSET_MS = -3 * 60 * 60 * 1000;
@@ -455,38 +457,101 @@ function linkAindaVale(row) {
 }
 
 /**
- * Limite das rotas públicas que gravam (agendar, confirmar, triagem, proposta): por IP,
- * 20 a cada 15 min (PULSO_PUBLIC_RATE_MAX). Sem isso dava para encher a agenda de horários
- * falsos e disparar webhook e mensagem em laço. O webhook do WhatsApp não entra aqui.
+ * Limite das rotas públicas que gravam (agendar, confirmar, triagem, proposta): por IP (/64)
+ * 20 a cada 15 min (PULSO_PUBLIC_RATE_MAX) e teto por clínica (PULSO_PUBLIC_CLINIC_RATE_MAX).
+ * O webhook do WhatsApp tem limite próprio de falhas.
  */
-const ROTAS_QUE_GRAVAM = [/^\/clinic\/[^/]+\/book\/?$/, /^\/(confirm|triage|proposal)\/[^/]+\/?$/];
+const ROTAS_QUE_GRAVAM = [/^\/clinic\/[^/]+\/book\/?$/i, /^\/(confirm|triage|proposal)\/[^/]+\/?$/i];
+const ROTAS_TOKEN_GET = /^\/(?:confirm\/[^/]+|triage\/[^/]+|proposal\/[^/]+|appointment\/[^/]+\/ics|tv\/[^/]+|verify-document\/[^/]+)\/?$/i;
 const JANELA_PUBLICA_MS = 15 * 60 * 1000;
-function criarLimitePublico() {
-  const porIp = new Map();
+
+function normalizePublicPath(raw) {
+  return String(raw || "").replace(/\/+/g, "/");
+}
+
+function safeDecodeParam(raw) {
+  try {
+    return decodeURIComponent(String(raw || ""));
+  } catch {
+    return String(raw || "");
+  }
+}
+
+function resolveClinicIdForPublicWrite(db, reqPath) {
+  const norm = normalizePublicPath(reqPath);
+  const book = norm.match(/^\/clinic\/([^/]+)\/book\/?$/i);
+  if (book) return findClinicBySlugOrDefault(db, safeDecodeParam(book[1]))?.id || null;
+  const apt = norm.match(/^\/(confirm|triage)\/([^/]+)\/?$/i);
+  if (apt) {
+    const col = apt[1].toLowerCase() === "triage" ? "triage_token" : "confirm_token";
+    return db.prepare(`SELECT clinic_id FROM appointments WHERE ${col} = ? LIMIT 1`).get(safeDecodeParam(apt[2]))?.clinic_id || null;
+  }
+  const prop = norm.match(/^\/proposal\/([^/]+)\/?$/i);
+  if (prop) return db.prepare("SELECT clinic_id FROM proposals WHERE token = ? LIMIT 1").get(safeDecodeParam(prop[1]))?.clinic_id || null;
+  return null;
+}
+
+function sendPublicRateLimit(res, retryAfterSec) {
+  res.set("Retry-After", String(Math.max(1, retryAfterSec)));
+  return res.status(429).json({ error: "Muitas tentativas seguidas. Espere alguns minutos e tente de novo.", code: "RATE_LIMITED" });
+}
+
+function criarLimitePublico(db) {
+  const ipLimiter = createRateLimiter({
+    windowMs: JANELA_PUBLICA_MS,
+    maxAttempts: () => Math.max(1, Number(process.env.PULSO_PUBLIC_RATE_MAX) || 20),
+  });
+  const clinicLimiter = createRateLimiter({
+    windowMs: JANELA_PUBLICA_MS,
+    maxAttempts: () => {
+      const perIp = Math.max(1, Number(process.env.PULSO_PUBLIC_RATE_MAX) || 20);
+      return Math.max(1, Number(process.env.PULSO_PUBLIC_CLINIC_RATE_MAX) || Math.max(100, perIp * 5));
+    },
+  });
   return (req, res, next) => {
-    if (req.method !== "POST" || !ROTAS_QUE_GRAVAM.some((r) => r.test(req.path))) return next();
-    const max = Math.max(1, Number(process.env.PULSO_PUBLIC_RATE_MAX) || 20);
-    const agora = Date.now();
-    if (porIp.size > 5000) for (const [k, v] of porIp) if (agora - v.inicio >= JANELA_PUBLICA_MS) porIp.delete(k);
-    const chave = req.ip || "?";
-    let e = porIp.get(chave);
-    if (!e || agora - e.inicio >= JANELA_PUBLICA_MS) {
-      e = { inicio: agora, n: 0 };
-      porIp.set(chave, e);
+    const method = String(req.method || "GET").toUpperCase();
+    if (["GET", "HEAD", "OPTIONS"].includes(method)) return next();
+    const normPath = normalizePublicPath(req.path);
+    if (!ROTAS_QUE_GRAVAM.some((r) => r.test(normPath)) && method !== "POST") return next();
+    const ipKey = getRateLimitIpKey(req);
+    const ipGate = ipLimiter.check(ipKey);
+    if (!ipGate.allowed) return sendPublicRateLimit(res, ipGate.retryAfterSec);
+    const clinicId = resolveClinicIdForPublicWrite(db, normPath);
+    if (clinicId) {
+      const clinicGate = clinicLimiter.check(clinicId);
+      if (!clinicGate.allowed) return sendPublicRateLimit(res, clinicGate.retryAfterSec);
+      clinicLimiter.hit(clinicId);
     }
-    e.n += 1;
-    if (e.n > max) {
-      const espera = Math.max(1, Math.ceil((e.inicio + JANELA_PUBLICA_MS - agora) / 1000));
-      res.set("Retry-After", String(espera));
-      return res.status(429).json({ error: "Muitas tentativas seguidas. Espere alguns minutos e tente de novo.", code: "RATE_LIMITED" });
-    }
+    ipLimiter.hit(ipKey);
+    return next();
+  };
+}
+
+/** Limite compartilhado por IP (/64) apenas sobre consultas públicas inválidas (404/401) de tokens/selos. */
+function criarLimiteFalhasToken() {
+  const failLimiter = createRateLimiter({
+    windowMs: JANELA_PUBLICA_MS,
+    maxAttempts: () => Math.max(1, Number(process.env.PULSO_PUBLIC_TOKEN_FAIL_MAX) || 30),
+  });
+  return (req, res, next) => {
+    const normPath = normalizePublicPath(req.path);
+    if (!["GET", "HEAD"].includes(String(req.method || "").toUpperCase()) || !ROTAS_TOKEN_GET.test(normPath)) return next();
+    const ipKey = getRateLimitIpKey(req);
+    const gate = failLimiter.check(ipKey);
+    if (!gate.allowed) return sendPublicRateLimit(res, gate.retryAfterSec);
+    res.once("finish", () => {
+      if (res.statusCode === 404 || res.statusCode === 401) {
+        failLimiter.hit(ipKey);
+      }
+    });
     return next();
   };
 }
 
 export function createPublicRouter(db) {
   const router = express.Router();
-  router.use(criarLimitePublico());
+  router.use(criarLimitePublico(db));
+  router.use(criarLimiteFalhasToken());
 
   // Lista publica de clinicas (para switcher ou descoberta)
   // Só com demo ligada ou PULSO_PUBLIC_CLINIC_LIST=1: numa instalação com várias clínicas,
@@ -603,6 +668,18 @@ export function createPublicRouter(db) {
       }
 
       const body = req.body || {};
+      if (!isPlainObject(body) || (body.patient !== undefined && body.patient !== null && !isPlainObject(body.patient))) {
+        return res.status(400).json({ error: "Formato inválido nos dados do agendamento.", code: "INVALID_INPUT" });
+      }
+      if (
+        hasNonStringField(body, [
+          "patientName", "name", "patientPhone", "phone", "patientEmail", "email",
+          "cpf", "birthDate", "chiefComplaint", "complaint", "serviceId", "professionalId", "startsAt",
+        ]) ||
+        (isPlainObject(body.patient) && hasNonStringField(body.patient, ["name", "phone", "email", "cpf", "birthDate"]))
+      ) {
+        return res.status(400).json({ error: "Formato inválido nos dados do agendamento.", code: "INVALID_INPUT" });
+      }
       const patientInput = body.patient || {};
       const patientName = String(patientInput.name || body.patientName || body.name || "").trim();
       const patientPhoneRaw = String(patientInput.phone || body.patientPhone || body.phone || "").trim();
@@ -698,93 +775,54 @@ export function createPublicRouter(db) {
           });
         }
 
-        // Busca paciente existente pelo telefone normalizado dentro da clinica
-        const existingPatients = db
-          .prepare("SELECT * FROM patients WHERE clinic_id = ?")
-          .all(clinic.id);
-        const matchedPatient = existingPatients.find(
-          (p) => normalizePhoneDigits(p.phone) === patientPhone,
-        );
+        // Agendamento público nunca vincula nem edita ficha pré-existente por telefone não verificado:
+        // cria registro próprio da reserva; se o telefone já existir, apenas sinaliza no histórico para a recepção.
+        const phoneAlreadyExists = db
+          .prepare("SELECT phone FROM patients WHERE clinic_id = ?")
+          .all(clinic.id)
+          .some((p) => normalizePhoneDigits(p.phone) === patientPhone);
+        const cpfDigits = String(patientCpf || "").replace(/\D/g, "");
+        const safeBookingCpf =
+          cpfDigits.length === 11 &&
+          db
+            .prepare("SELECT cpf FROM patients WHERE clinic_id = ? AND cpf != ''")
+            .all(clinic.id)
+            .some((p) => String(p.cpf || "").replace(/\D/g, "") === cpfDigits)
+            ? ""
+            : patientCpf;
 
-        if (matchedPatient) {
-          patientId = matchedPatient.id;
-          const history = safeJsonParse(matchedPatient.stage_history_json, []);
-          let nextStage = matchedPatient.stage;
-          if (["lead_site", "contacted"].includes(matchedPatient.stage)) {
-            nextStage = "scheduled";
-            history.push({
-              stage: "scheduled",
-              at: nowIso,
-              note: `Agendou ${service.name} pelo site`,
-            });
-          }
-          // Quem agenda pelo site não está logado: só completa o que a ficha ainda não tem.
-          // Nome, e-mail, CPF e nascimento de quem já é paciente nunca são trocados daqui.
-          if (patientName && patientName.toLowerCase() !== String(matchedPatient.name || "").trim().toLowerCase()) {
-            history.push({ stage: nextStage, at: nowIso, note: `Agendou pelo site com o nome "${patientName.slice(0, 80)}"` });
-          }
-          db.prepare(`
-            UPDATE patients
-            SET name = CASE WHEN TRIM(COALESCE(name, '')) = '' THEN ? ELSE name END,
-                phone = CASE WHEN TRIM(COALESCE(phone, '')) = '' THEN ? ELSE phone END,
-                email = CASE WHEN ? != '' AND TRIM(COALESCE(email, '')) = '' THEN ? ELSE email END,
-                cpf = CASE WHEN ? != '' AND TRIM(COALESCE(cpf, '')) = '' THEN ? ELSE cpf END,
-                birth_date = CASE WHEN ? != '' AND TRIM(COALESCE(birth_date, '')) = '' THEN ? ELSE birth_date END,
-                chief_complaint = CASE WHEN ? != '' THEN ? ELSE chief_complaint END,
-                stage = ?,
-                estimated_value_cents = MAX(estimated_value_cents, ?),
-                stage_history_json = ?,
-                updated_at = ?
-            WHERE id = ?
-          `).run(
-            patientName,
-            patientPhoneRaw,
-            patientEmail,
-            patientEmail,
-            patientCpf,
-            patientCpf,
-            patientBirthDate,
-            patientBirthDate,
-            chiefComplaint,
-            chiefComplaint,
-            nextStage,
-            service.price_cents,
-            JSON.stringify(history),
-            nowIso,
-            patientId,
-          );
-        } else {
-          patientId = makeId("pat");
-          const stageHistory = [
-            {
-              stage: "scheduled",
-              at: nowIso,
-              note: `Agendamento online · ${service.name}`,
-            },
-          ];
-          db.prepare(`
-            INSERT INTO patients (
-              id, clinic_id, name, phone, email, cpf, birth_date, stage,
-              estimated_value_cents, source, utm_source, utm_campaign,
-              chief_complaint, stage_history_json, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, 'scheduled', ?, 'site', ?, ?, ?, ?, ?, ?)
-          `).run(
-            patientId,
-            clinic.id,
-            patientName,
-            patientPhoneRaw,
-            patientEmail,
-            patientCpf,
-            patientBirthDate,
-            service.price_cents,
-            utmSource,
-            utmCampaign,
-            chiefComplaint,
-            JSON.stringify(stageHistory),
-            nowIso,
-            nowIso,
-          );
-        }
+        patientId = makeId("pat");
+        const stageHistory = [
+          {
+            stage: "scheduled",
+            at: nowIso,
+            note: phoneAlreadyExists
+              ? `Agendamento online · ${service.name} (telefone já consta na clínica; unificar após confirmar identidade)`
+              : `Agendamento online · ${service.name}`,
+          },
+        ];
+        db.prepare(`
+          INSERT INTO patients (
+            id, clinic_id, name, phone, email, cpf, birth_date, stage,
+            estimated_value_cents, source, utm_source, utm_campaign,
+            chief_complaint, stage_history_json, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, 'scheduled', ?, 'public_booking', ?, ?, ?, ?, ?, ?)
+        `).run(
+          patientId,
+          clinic.id,
+          patientName,
+          patientPhoneRaw,
+          patientEmail,
+          safeBookingCpf,
+          patientBirthDate,
+          service.price_cents,
+          utmSource,
+          utmCampaign,
+          chiefComplaint,
+          JSON.stringify(stageHistory),
+          nowIso,
+          nowIso,
+        );
 
         const depositStatus = depositCents > 0 ? "pending" : "none";
         db.prepare(`
@@ -933,7 +971,11 @@ export function createPublicRouter(db) {
       }
 
       let pix = null;
-      if (row.deposit_cents > 0 && (row.pix_payload || row.clinic_pix_key)) {
+      if (
+        row.deposit_cents > 0 &&
+        !["cancelled", "no_show", "blocked"].includes(row.status) &&
+        (row.pix_payload || row.clinic_pix_key)
+      ) {
         const clinicStub = {
           name: row.clinic_name,
           city: row.clinic_city,
@@ -1020,150 +1062,193 @@ export function createPublicRouter(db) {
   });
 
   // Portal de confirmacao self-service (POST: confirm | reschedule | cancel | declare_pix)
-  router.post("/confirm/:token", (req, res) => {
-    const row = loadAppointmentByToken(db, req.params.token, "confirm_token");
-    if (!row) {
-      return res.status(404).json({
-        error: "Link de confirmacao nao encontrado.",
-        code: "CONFIRM_NOT_FOUND",
-      });
-    }
+  router.post("/confirm/:token", (req, res, next) => {
+    try {
+      if (req.body !== undefined && (!isPlainObject(req.body) || hasNonStringField(req.body, ["action", "startsAt", "professionalId", "reason"]))) {
+        return res.status(400).json({ error: "Dados inválidos.", code: "INVALID_INPUT" });
+      }
+      const action = String(req.body?.action || "confirm").trim().toLowerCase();
+      const nowIso = new Date().toISOString();
 
-    const action = String(req.body?.action || "confirm").trim().toLowerCase();
-    const nowIso = new Date().toISOString();
+      if (action === "confirm") {
+        const result = withImmediateTx(db, () => {
+          const row = loadAppointmentByToken(db, req.params.token, "confirm_token");
+          if (!row) return null;
+          const nextStatus = transition("appointment", row.status, "confirm");
+          db.prepare(`
+            UPDATE appointments
+            SET status = ?, confirmed_at = COALESCE(confirmed_at, ?), updated_at = ?
+            WHERE id = ?
+          `).run(nextStatus, nowIso, nowIso, row.id);
+          return { row, nextStatus };
+        });
+        if (!result) {
+          return res.status(404).json({ error: "Link de confirmacao nao encontrado.", code: "CONFIRM_NOT_FOUND" });
+        }
+        const { row, nextStatus } = result;
 
-    if (action === "confirm") {
-      if (row.status === "cancelled") {
-        return res.status(409).json({
-          error: "Esta consulta ja foi cancelada. Agende um novo horario.",
-          code: "ALREADY_CANCELLED",
+        dispatchWebhookEvent(db, row.clinic_id, "appointment.confirmed", {
+          appointment_id: row.id,
+          patient_name: row.patient_name,
+          starts_at: row.starts_at,
+          confirmed_at: nowIso,
+        }).catch(() => {});
+
+        return res.json({
+          ok: true,
+          action: "confirm",
+          status: nextStatus,
+          confirmedAt: row.confirmed_at || nowIso,
+          message: "Presenca confirmada! Sua vaga esta reservada.",
         });
       }
-      const nextStatus = ["completed", "called", "waiting"].includes(row.status)
-        ? row.status
-        : "confirmed";
-      db.prepare(`
-        UPDATE appointments
-        SET status = ?, confirmed_at = COALESCE(confirmed_at, ?), updated_at = ?
-        WHERE id = ?
-      `).run(nextStatus, nowIso, nowIso, row.id);
 
-      dispatchWebhookEvent(db, row.clinic_id, "appointment.confirmed", {
-        appointment_id: row.id,
-        patient_name: row.patient_name,
-        starts_at: row.starts_at,
-        confirmed_at: nowIso,
-      }).catch(() => {});
+      if (action === "declare_pix") {
+        const result = withImmediateTx(db, () => {
+          const row = loadAppointmentByToken(db, req.params.token, "confirm_token");
+          if (!row) return null;
+          if (["cancelled", "no_show", "blocked"].includes(row.status)) {
+            transition("appointment", row.status, "confirm", {
+              message: "Nao e possivel informar Pix para uma consulta cancelada ou encerrada.",
+            });
+          }
+          const nextDeposit = transition("deposit", row.deposit_status, "declare_pix");
+          const noteLine = `[${nowIso.slice(0, 16)}] Paciente informou pagamento do sinal Pix pelo portal.`;
+          const nextNotes = row.notes ? `${row.notes}\n${noteLine}` : noteLine;
+          db.prepare(`
+            UPDATE appointments
+            SET deposit_status = ?, notes = ?, updated_at = ?
+            WHERE id = ?
+          `).run(nextDeposit, nextNotes, nowIso, row.id);
+          return { row, nextDeposit };
+        });
+        if (!result) {
+          return res.status(404).json({ error: "Link de confirmacao nao encontrado.", code: "CONFIRM_NOT_FOUND" });
+        }
+        const { row, nextDeposit } = result;
 
-      return res.json({
-        ok: true,
-        action: "confirm",
-        status: nextStatus,
-        confirmedAt: row.confirmed_at || nowIso,
-        message: "Presenca confirmada! Sua vaga esta reservada.",
-      });
-    }
+        dispatchWebhookEvent(db, row.clinic_id, "pix.reported", {
+          appointment_id: row.id,
+          patient_name: row.patient_name,
+          deposit_cents: row.deposit_cents,
+        }).catch(() => {});
 
-    if (action === "declare_pix") {
-      const nextDeposit = row.deposit_status === "paid" ? "paid" : "reported";
-      const noteLine = `[${nowIso.slice(0, 16)}] Paciente informou pagamento do sinal Pix pelo portal.`;
-      const nextNotes = row.notes ? `${row.notes}\n${noteLine}` : noteLine;
-      db.prepare(`
-        UPDATE appointments
-        SET deposit_status = ?, notes = ?, updated_at = ?
-        WHERE id = ?
-      `).run(nextDeposit, nextNotes, nowIso, row.id);
-
-      dispatchWebhookEvent(db, row.clinic_id, "pix.reported", {
-        appointment_id: row.id,
-        patient_name: row.patient_name,
-        deposit_cents: row.deposit_cents,
-      }).catch(() => {});
-
-      return res.json({
-        ok: true,
-        action: "declare_pix",
-        depositStatus: nextDeposit,
-        message: "Aviso de Pix enviado para a recepcao conferir rapidamente.",
-      });
-    }
-
-    if (action === "reschedule") {
-      const newStartsAt = String(req.body?.startsAt || "").trim();
-      const targetProfId = String(req.body?.professionalId || row.professional_id).trim();
-      if (!newStartsAt) {
-        return res.status(400).json({ error: "Escolha o novo horario.", code: "MISSING_SLOT" });
-      }
-      const clinic = db.prepare("SELECT * FROM clinics WHERE id = ?").get(row.clinic_id);
-      const prof = db
-        .prepare("SELECT * FROM professionals WHERE id = ? AND clinic_id = ? AND active = 1")
-        .get(targetProfId, row.clinic_id);
-      if (!prof) {
-        return res.status(404).json({ error: "Profissional nao encontrado.", code: "PROFESSIONAL_NOT_FOUND" });
+        return res.json({
+          ok: true,
+          action: "declare_pix",
+          depositStatus: nextDeposit,
+          message: "Aviso de Pix enviado para a recepcao conferir rapidamente.",
+        });
       }
 
-      const check = isProfessionalSlotFree(db, clinic, prof, newStartsAt, row.duration_min, {
-        excludeAppointmentId: row.id,
-      });
-      if (!check.ok) {
-        return res.status(409).json({ error: check.reason, code: "SLOT_CONFLICT" });
+      if (action === "reschedule") {
+        const newStartsAt = String(req.body?.startsAt || "").trim();
+        if (!newStartsAt) {
+          return res.status(400).json({ error: "Escolha o novo horario.", code: "MISSING_SLOT" });
+        }
+        const result = withImmediateTx(db, () => {
+          const row = loadAppointmentByToken(db, req.params.token, "confirm_token");
+          if (!row) return { notFound: true };
+          const nextStatus = transition("appointment", row.status, "reschedule");
+          const targetProfId = String(req.body?.professionalId || row.professional_id).trim();
+          const clinic = db.prepare("SELECT * FROM clinics WHERE id = ?").get(row.clinic_id);
+          const prof = db
+            .prepare("SELECT * FROM professionals WHERE id = ? AND clinic_id = ? AND active = 1")
+            .get(targetProfId, row.clinic_id);
+          if (!prof) return { profNotFound: true };
+
+          const check = isProfessionalSlotFree(db, clinic, prof, newStartsAt, row.duration_min, {
+            excludeAppointmentId: row.id,
+          });
+          if (!check.ok) return { conflict: check.reason };
+
+          const noteLine = `[${nowIso.slice(0, 16)}] Reagendado pelo paciente (de ${row.starts_at} para ${check.startsAt}).`;
+          const nextNotes = row.notes ? `${row.notes}\n${noteLine}` : noteLine;
+
+          db.prepare(`
+            UPDATE appointments
+            SET professional_id = ?, starts_at = ?, ends_at = ?, status = ?,
+                confirmed_at = ?, notes = ?, updated_at = ?
+            WHERE id = ?
+          `).run(prof.id, check.startsAt, check.endsAt, nextStatus, nowIso, nextNotes, nowIso, row.id);
+
+          return { row, check, nextStatus };
+        });
+
+        if (result.notFound) {
+          return res.status(404).json({ error: "Link de confirmacao nao encontrado.", code: "CONFIRM_NOT_FOUND" });
+        }
+        if (result.profNotFound) {
+          return res.status(404).json({ error: "Profissional nao encontrado.", code: "PROFESSIONAL_NOT_FOUND" });
+        }
+        if (result.conflict) {
+          return res.status(409).json({ error: result.conflict, code: "SLOT_CONFLICT" });
+        }
+
+        const { row, check, nextStatus } = result;
+        dispatchWebhookEvent(db, row.clinic_id, "appointment.rescheduled", {
+          appointment_id: row.id,
+          patient_name: row.patient_name,
+          previous_starts_at: row.starts_at,
+          starts_at: check.startsAt,
+          ends_at: check.endsAt,
+        }).catch(() => {});
+
+        return res.json({
+          ok: true,
+          action: "reschedule",
+          status: nextStatus,
+          startsAt: check.startsAt,
+          endsAt: check.endsAt,
+          message: "Horario reagendado e confirmado com sucesso.",
+        });
       }
 
-      const noteLine = `[${nowIso.slice(0, 16)}] Reagendado pelo paciente (de ${row.starts_at} para ${check.startsAt}).`;
-      const nextNotes = row.notes ? `${row.notes}\n${noteLine}` : noteLine;
+      if (action === "cancel") {
+        const reason = String(req.body?.reason || "").trim();
+        const result = withImmediateTx(db, () => {
+          const row = loadAppointmentByToken(db, req.params.token, "confirm_token");
+          if (!row) return null;
+          const nextStatus = transition("appointment", row.status, "public_cancel");
+          const noteLine = `[${nowIso.slice(0, 16)}] Cancelado pelo paciente${reason ? `: ${reason}` : "."}`;
+          const nextNotes = row.notes ? `${row.notes}\n${noteLine}` : noteLine;
 
-      db.prepare(`
-        UPDATE appointments
-        SET professional_id = ?, starts_at = ?, ends_at = ?, status = 'confirmed',
-            confirmed_at = ?, notes = ?, updated_at = ?
-        WHERE id = ?
-      `).run(prof.id, check.startsAt, check.endsAt, nowIso, nextNotes, nowIso, row.id);
+          db.prepare(`
+            UPDATE appointments
+            SET status = ?, notes = ?, updated_at = ?
+            WHERE id = ?
+          `).run(nextStatus, nextNotes, nowIso, row.id);
+          if (["pending", "reported"].includes(row.deposit_status)) {
+            const nextDeposit = transition("deposit", row.deposit_status, "cancel");
+            db.prepare("UPDATE appointments SET deposit_status = ? WHERE id = ?").run(nextDeposit, row.id);
+          }
+          db.prepare("UPDATE transactions SET status = 'cancelled' WHERE appointment_id = ? AND status = 'pending'").run(row.id);
+          return { row, nextStatus };
+        });
+        if (!result) {
+          return res.status(404).json({ error: "Link de confirmacao nao encontrado.", code: "CONFIRM_NOT_FOUND" });
+        }
+        const { row, nextStatus } = result;
 
-      dispatchWebhookEvent(db, row.clinic_id, "appointment.rescheduled", {
-        appointment_id: row.id,
-        patient_name: row.patient_name,
-        previous_starts_at: row.starts_at,
-        starts_at: check.startsAt,
-        ends_at: check.endsAt,
-      }).catch(() => {});
+        dispatchWebhookEvent(db, row.clinic_id, "appointment.cancelled", {
+          appointment_id: row.id,
+          patient_name: row.patient_name,
+          starts_at: row.starts_at,
+          reason,
+        }).catch(() => {});
 
-      return res.json({
-        ok: true,
-        action: "reschedule",
-        status: "confirmed",
-        startsAt: check.startsAt,
-        endsAt: check.endsAt,
-        message: "Horario reagendado e confirmado com sucesso.",
-      });
+        return res.json({
+          ok: true,
+          action: "cancel",
+          status: nextStatus,
+          message: "Consulta cancelada. O horario foi liberado na agenda.",
+        });
+      }
+
+      return res.status(400).json({ error: "Acao invalida.", code: "INVALID_ACTION" });
+    } catch (err) {
+      return next(err);
     }
-
-    if (action === "cancel") {
-      const reason = String(req.body?.reason || "").trim();
-      const noteLine = `[${nowIso.slice(0, 16)}] Cancelado pelo paciente${reason ? `: ${reason}` : "."}`;
-      const nextNotes = row.notes ? `${row.notes}\n${noteLine}` : noteLine;
-
-      db.prepare(`
-        UPDATE appointments
-        SET status = 'cancelled', notes = ?, updated_at = ?
-        WHERE id = ?
-      `).run(nextNotes, nowIso, row.id);
-
-      dispatchWebhookEvent(db, row.clinic_id, "appointment.cancelled", {
-        appointment_id: row.id,
-        patient_name: row.patient_name,
-        starts_at: row.starts_at,
-        reason,
-      }).catch(() => {});
-
-      return res.json({
-        ok: true,
-        action: "cancel",
-        status: "cancelled",
-        message: "Consulta cancelada. O horario foi liberado na agenda.",
-      });
-    }
-
-    return res.status(400).json({ error: "Acao invalida.", code: "INVALID_ACTION" });
   });
 
   // Pre-triagem digital do paciente (GET)
@@ -1174,7 +1259,7 @@ export function createPublicRouter(db) {
     if (!n || /^(nenhum|nenhuma|nega|não|nao)\.?$/i.test(n)) return a || n;
     if (!a || /^(nenhum|nenhuma|nega|não|nao)\.?$/i.test(a)) return n;
     if (a.toLowerCase().includes(n.toLowerCase())) return a;
-    return `${a}; ${n}`.slice(0, 2000);
+    return `${a}; ${n}`;
   };
 
   router.get("/triage/:token", (req, res) => {
@@ -1279,11 +1364,29 @@ export function createPublicRouter(db) {
       submittedAt: new Date().toISOString(),
     };
 
+    const nextAllergies = row.patient_id ? somarTexto(row.patient_allergies, allergies) : "";
+    const nextMedications = row.patient_id ? somarTexto(row.patient_medications, medications) : "";
+    if (nextAllergies.length > 2000 || nextMedications.length > 2000) {
+      return res.status(400).json({
+        error: "Lista de alergias ou medicações excedeu o limite de 2.000 caracteres. Informe o restante diretamente à equipe na consulta.",
+        code: "TRIAGE_TEXT_TOO_LONG",
+      });
+    }
+
     const nowIso = new Date().toISOString();
 
     db.exec("BEGIN");
     try {
       if (row.patient_id) {
+        const cpfDigits = cpf.replace(/\D/g, "");
+        const safeTriageCpf =
+          cpfDigits.length === 11 &&
+          db
+            .prepare("SELECT cpf FROM patients WHERE clinic_id = ? AND id != ? AND cpf != ''")
+            .all(row.clinic_id, row.patient_id)
+            .some((p) => String(p.cpf || "").replace(/\D/g, "") === cpfDigits)
+            ? ""
+            : cpf;
         db.prepare(`
           UPDATE patients
           SET chief_complaint = ?,
@@ -1297,11 +1400,11 @@ export function createPublicRouter(db) {
           WHERE id = ?
         `).run(
           chiefComplaint,
-          somarTexto(row.patient_allergies, allergies),
-          somarTexto(row.patient_medications, medications),
+          nextAllergies,
+          nextMedications,
           bloodType,
-          cpf,
-          cpf,
+          safeTriageCpf,
+          safeTriageCpf,
           birthDate,
           birthDate,
           JSON.stringify(mergedTriage),
@@ -1379,12 +1482,16 @@ export function createPublicRouter(db) {
       }
 
       const nowIso = new Date().toISOString();
+      const todayStr = getSaoPauloTodayDateStr();
       let status = row.status;
       let viewedAt = row.viewed_at;
 
-      if (!viewedAt) {
+      if (row.valid_until && row.valid_until < todayStr && (status === "sent" || status === "viewed")) {
+        status = transition("proposal", status, "expire");
+        db.prepare("UPDATE proposals SET status = ?, updated_at = ? WHERE id = ?").run(status, nowIso, row.id);
+      } else if (!viewedAt) {
         viewedAt = nowIso;
-        if (status === "sent") status = "viewed";
+        if (status === "sent") status = transition("proposal", status, "view");
         db.prepare("UPDATE proposals SET viewed_at = ?, status = ?, updated_at = ? WHERE id = ?").run(
           viewedAt,
           status,
@@ -1498,6 +1605,9 @@ export function createPublicRouter(db) {
         return res.status(404).json({ error: "Proposta nao encontrada.", code: "PROPOSAL_NOT_FOUND" });
       }
 
+      if (req.body !== undefined && (!isPlainObject(req.body) || hasNonStringField(req.body, ["action", "notes", "question"]))) {
+        return res.status(400).json({ error: "Dados inválidos.", code: "INVALID_INPUT" });
+      }
       const action = String(req.body?.action || "accept").trim().toLowerCase();
       const nowIso = new Date().toISOString();
 
@@ -1543,25 +1653,48 @@ export function createPublicRouter(db) {
         );
       }
 
-      db.exec("BEGIN");
-      try {
-        const acceptedAt = row.accepted_at || nowIso;
+      const acceptedAt = withImmediateTx(db, () => {
+        const fresh = db
+          .prepare(`
+            SELECT prp.*, p.stage AS patient_stage, p.stage_history_json AS patient_stage_history
+            FROM proposals prp
+            JOIN patients p ON p.id = prp.patient_id
+            WHERE prp.id = ?
+            LIMIT 1
+          `)
+          .get(row.id);
+        const todayStr = getSaoPauloTodayDateStr();
+        const isExpiredByDate = Boolean(fresh.valid_until && fresh.valid_until < todayStr);
+        const effectiveStatus =
+          isExpiredByDate && (fresh.status === "sent" || fresh.status === "viewed")
+            ? transition("proposal", fresh.status, "expire")
+            : fresh.status;
+        if (effectiveStatus !== fresh.status) {
+          db.prepare("UPDATE proposals SET status = ?, updated_at = ? WHERE id = ?").run(
+            effectiveStatus,
+            nowIso,
+            fresh.id,
+          );
+        }
+        const nextStatus = transition("proposal", effectiveStatus, "accept");
+        const nextAcceptedAt = fresh.accepted_at || nowIso;
+
         db.prepare(`
           UPDATE proposals
-          SET status = 'accepted',
+          SET status = ?,
               accepted_at = ?,
               pix_txid = COALESCE(NULLIF(pix_txid, ''), ?),
               pix_payload = COALESCE(NULLIF(pix_payload, ''), ?),
               updated_at = ?
           WHERE id = ?
-        `).run(acceptedAt, pix?.txid || "", pix?.payload || "", nowIso, row.id);
+        `).run(nextStatus, nextAcceptedAt, pix?.txid || "", pix?.payload || "", nowIso, fresh.id);
 
-        const history = safeJsonParse(row.patient_stage_history, []);
-        if (row.patient_stage !== "active_patient") {
+        const history = safeJsonParse(fresh.patient_stage_history, []);
+        if (fresh.patient_stage !== "active_patient") {
           history.push({
             stage: "active_patient",
             at: nowIso,
-            note: `Aceitou proposta "${row.title}"`,
+            note: `Aceitou proposta "${fresh.title}"`,
           });
           db.prepare(`
             UPDATE patients
@@ -1570,12 +1703,12 @@ export function createPublicRouter(db) {
                 stage_history_json = ?,
                 updated_at = ?
             WHERE id = ?
-          `).run(row.final_cents, JSON.stringify(history), nowIso, row.patient_id);
+          `).run(fresh.final_cents, JSON.stringify(history), nowIso, fresh.patient_id);
         }
 
         const existingTx = db
           .prepare("SELECT id FROM transactions WHERE proposal_id = ? LIMIT 1")
-          .get(row.id);
+          .get(fresh.id);
         if (!existingTx && pixAmount > 0) {
           db.prepare(`
             INSERT INTO transactions (
@@ -1585,24 +1718,20 @@ export function createPublicRouter(db) {
             ) VALUES (?, ?, ?, ?, ?, 'income', 'plano', ?, ?, 'pix', 'pending', ?, ?, ?, ?)
           `).run(
             makeId("tx"),
-            row.clinic_id,
-            row.patient_id,
-            row.id,
-            row.professional_id,
-            `Entrada Proposta · ${row.title} (${row.patient_name})`,
+            fresh.clinic_id,
+            fresh.patient_id,
+            fresh.id,
+            fresh.professional_id,
+            `Entrada Proposta · ${fresh.title} (${row.patient_name})`,
             pixAmount,
-            pix?.txid || row.pix_txid || "",
-            pix?.payload || row.pix_payload || "",
-            getSaoPauloTodayDateStr(),
+            pix?.txid || fresh.pix_txid || "",
+            pix?.payload || fresh.pix_payload || "",
+            todayStr,
             nowIso,
           );
         }
-
-        db.exec("COMMIT");
-      } catch (txErr) {
-        db.exec("ROLLBACK");
-        throw txErr;
-      }
+        return nextAcceptedAt;
+      });
 
       dispatchWebhookEvent(db, row.clinic_id, "proposal.accepted", {
         proposal_id: row.id,
@@ -1616,7 +1745,7 @@ export function createPublicRouter(db) {
         ok: true,
         action: "accept",
         status: "accepted",
-        acceptedAt: row.accepted_at || nowIso,
+        acceptedAt,
         pix: pix
           ? {
               payload: row.pix_payload || pix.payload,
@@ -1771,7 +1900,7 @@ export function createPublicRouter(db) {
         SELECT d.verify_code, d.kind, d.sha256, d.signer_name, d.signer_registry, d.icp_status, d.issued_at,
                d.canonical_payload, d.signature_b64, d.signature_alg, d.cert_subject, d.cert_issuer,
                d.cert_serial, d.cert_fingerprint256, d.cert_pem, d.signed_at,
-               c.name AS clinic_name, c.cnes AS clinic_cnes
+               c.name AS clinic_name
         FROM clinical_documents d
         JOIN clinics c ON c.id = d.clinic_id
         WHERE d.verify_code = ? LIMIT 1
@@ -1793,7 +1922,6 @@ export function createPublicRouter(db) {
       verifyCode: row.verify_code,
       kind: row.kind,
       clinicName: row.clinic_name,
-      clinicCnes: row.clinic_cnes || "",
       signerName: row.signer_name,
       signerRegistry: row.signer_registry,
       issuedAt: row.issued_at,

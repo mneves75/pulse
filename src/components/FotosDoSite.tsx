@@ -1,8 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Camera, ImagePlus, Trash2 } from "lucide-react";
+import { Camera, ImagePlus, Trash } from "lucide-react";
 import { api, type FotosDaClinica } from "../lib/api";
-import { fileToBase64 } from "./ExamesPanel";
-import "../styles/fotos-site.css";
+import { fileToBase64 } from "../lib/exames-utils";
 
 type Alvo = "logo" | "capa" | "galeria" | "profissional";
 
@@ -113,7 +112,7 @@ export const FotosDoSite: React.FC<{ onChanged?: () => void }> = ({ onChanged })
             <figure key={g.url} className="fs-thumb">
               <img src={g.url} alt={g.alt || ""} />
               <button type="button" aria-label="Tirar esta foto" onClick={() => void tirar("galeria", g.url)} disabled={busy === `del${g.url}`}>
-                <Trash2 size={14} />
+                <Trash size={14} />
               </button>
             </figure>
           ))}

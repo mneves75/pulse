@@ -296,8 +296,6 @@ CREATE TABLE IF NOT EXISTS clinical_notes (
   content TEXT NOT NULL DEFAULT '',
   cid_code TEXT NOT NULL DEFAULT '',
   cid_label TEXT NOT NULL DEFAULT '',
-  sigtap_code TEXT NOT NULL DEFAULT '',
-  sigtap_label TEXT NOT NULL DEFAULT '',
   prescription_json TEXT NOT NULL DEFAULT '[]',
   created_at TEXT NOT NULL
 );
@@ -535,40 +533,16 @@ export function openDatabase(dbPath = process.env.PULSO_DB_PATH || DEFAULT_DB_PA
   db.exec(SCHEMA_SQL);
   // Paciente pode escolher pagar tudo na clínica (dinheiro, cartão ou Pix) em vez do sinal.
   ensureColumn(db, "clinics", "pay_at_clinic", "INTEGER NOT NULL DEFAULT 1");
-  ensureColumn(db, "clinics", "bpa_responsible_name", "TEXT NOT NULL DEFAULT ''");
-  ensureColumn(db, "clinics", "bpa_responsible_acronym", "TEXT NOT NULL DEFAULT ''");
-  ensureColumn(db, "clinics", "bpa_responsible_document", "TEXT NOT NULL DEFAULT ''");
-  ensureColumn(db, "clinics", "bpa_destination_name", "TEXT NOT NULL DEFAULT ''");
-  ensureColumn(db, "clinics", "bpa_destination_indicator", "TEXT NOT NULL DEFAULT ''");
-  ensureColumn(db, "clinics", "bpa_system_version", "TEXT NOT NULL DEFAULT ''");
   ensureColumn(db, "clinical_notes", "cid_code", "TEXT NOT NULL DEFAULT ''");
   ensureColumn(db, "clinical_notes", "cid_label", "TEXT NOT NULL DEFAULT ''");
-  ensureColumn(db, "clinical_notes", "ciap2_code", "TEXT NOT NULL DEFAULT ''");
-  ensureColumn(db, "clinical_notes", "ciap2_label", "TEXT NOT NULL DEFAULT ''");
-  ensureColumn(db, "clinical_notes", "sigtap_code", "TEXT NOT NULL DEFAULT ''");
-  ensureColumn(db, "clinical_notes", "sigtap_label", "TEXT NOT NULL DEFAULT ''");
   ensureColumn(db, "clinical_notes", "prescription_json", "TEXT NOT NULL DEFAULT '[]'");
-  ensureColumn(db, "clinical_notes", "body_marks_json", "TEXT NOT NULL DEFAULT '[]'");
-  ensureColumn(db, "clinical_notes", "specialty_key", "TEXT NOT NULL DEFAULT 'geral'");
+  // Odontograma e anamnese odontológica da evolução (JSON).
   ensureColumn(db, "clinical_notes", "specialty_data_json", "TEXT NOT NULL DEFAULT '{}'");
-  ensureColumn(db, "professionals", "specialty_key", "TEXT NOT NULL DEFAULT ''");
-  ensureColumn(db, "professionals", "cbo_code", "TEXT NOT NULL DEFAULT ''");
-  ensureColumn(db, "professionals", "cns", "TEXT NOT NULL DEFAULT ''");
-  ensureColumn(db, "professionals", "cpf", "TEXT NOT NULL DEFAULT ''");
+  // Especialidade do dentista (lista do CFO em especialidades-odonto.mjs) e registro no CRO.
+  ensureColumn(db, "professionals", "specialty_key", "TEXT NOT NULL DEFAULT 'clinico_geral'");
   ensureColumn(db, "professionals", "council", "TEXT NOT NULL DEFAULT ''");
   ensureColumn(db, "professionals", "council_uf", "TEXT NOT NULL DEFAULT ''");
   ensureColumn(db, "professionals", "council_number", "TEXT NOT NULL DEFAULT ''");
-  ensureColumn(db, "professionals", "ine", "TEXT NOT NULL DEFAULT ''");
-  // A ficha do prontuário segue o CBO (mesma regra de specialtyFromCbo em cbo.mjs).
-  // Conserta cadastros antigos em que o CBO mudou e a ficha ficou para trás.
-  db.exec(`
-    UPDATE professionals SET specialty_key = CASE
-      WHEN replace(cbo_code, '-', '') LIKE '2232%' THEN 'odontologia'
-      WHEN replace(cbo_code, '-', '') LIKE '2236%' THEN 'fisioterapia'
-      WHEN replace(cbo_code, '-', '') = '225120' THEN 'cardiologia'
-      ELSE 'geral' END
-    WHERE replace(cbo_code, '-', '') LIKE '225%' OR replace(cbo_code, '-', '') LIKE '2232%' OR replace(cbo_code, '-', '') LIKE '2236%'
-  `);
   ensureColumn(db, "clinical_notes", "status", "TEXT NOT NULL DEFAULT 'finalized'");
   ensureColumn(db, "clinical_notes", "signed_at", "TEXT DEFAULT NULL");
   ensureColumn(db, "clinical_notes", "signed_by_registry", "TEXT NOT NULL DEFAULT ''");
@@ -580,16 +554,13 @@ export function openDatabase(dbPath = process.env.PULSO_DB_PATH || DEFAULT_DB_PA
   ensureColumn(db, "clinical_notes", "encounter_at", "TEXT");
   ensureColumn(db, "clinical_notes", "encounter_modality", "TEXT");
   ensureColumn(db, "clinical_notes", "telemedicine_acknowledged_at", "TEXT");
+  ensureColumn(db, "clinical_notes", "via_break_glass", "INTEGER NOT NULL DEFAULT 0");
   ensureColumn(db, "patients", "sex", "TEXT NOT NULL DEFAULT ''");
-  ensureColumn(db, "patients", "cns", "TEXT NOT NULL DEFAULT ''");
   ensureColumn(db, "patients", "mother_name", "TEXT NOT NULL DEFAULT ''");
   ensureColumn(db, "patients", "social_name", "TEXT NOT NULL DEFAULT ''");
-  ensureColumn(db, "patients", "race_color", "TEXT NOT NULL DEFAULT ''");
-  ensureColumn(db, "patients", "nationality", "TEXT NOT NULL DEFAULT '010'");
   ensureColumn(db, "patients", "address_json", "TEXT NOT NULL DEFAULT '{}'");
   ensureColumn(db, "patients", "emergency_contact_json", "TEXT NOT NULL DEFAULT '{}'");
   ensurePatientIdentityGuards(db);
-  ensureColumn(db, "clinics", "cnes", "TEXT NOT NULL DEFAULT ''");
   ensureColumn(db, "clinics", "cnpj", "TEXT NOT NULL DEFAULT ''");
   ensureColumn(db, "clinics", "professional_scope", "TEXT NOT NULL DEFAULT 'clinic'");
   db.exec(`
@@ -707,12 +678,12 @@ export function openDatabase(dbPath = process.env.PULSO_DB_PATH || DEFAULT_DB_PA
   ensureColumn(db, "clinical_documents", "signed_at", "TEXT");
   ensureColumn(db, "clinic_members", "accesses", "TEXT NOT NULL DEFAULT ''");
   ensureColumn(db, "clinic_members", "professional_id", "TEXT DEFAULT NULL");
-  ensureColumn(db, "appointments", "risk", "TEXT NOT NULL DEFAULT ''");
-  ensureColumn(db, "appointments", "escuta_json", "TEXT NOT NULL DEFAULT '{}'");
   ensureColumn(db, "appointments", "started_at", "TEXT DEFAULT NULL");
   ensureColumn(db, "appointments", "finished_at", "TEXT DEFAULT NULL");
   ensureColumn(db, "appointments", "desfecho_json", "TEXT NOT NULL DEFAULT '{}'");
-  ensureColumn(db, "clinics", "escuta_inicial", "INTEGER NOT NULL DEFAULT 0");
+  // Quem paga a consulta (contrato de convênio) e o convênio padrão do paciente.
+  ensureColumn(db, "appointments", "contract_id", "TEXT DEFAULT NULL");
+  ensureColumn(db, "patients", "contract_id", "TEXT DEFAULT NULL");
   ensureColumn(db, "sessions", "last_seen_at", "TEXT DEFAULT NULL");
   ensureColumn(db, "wa_contacts", "ai_paused_until", "TEXT DEFAULT NULL");
   ensureColumn(db, "wa_contacts", "needs_human", "INTEGER NOT NULL DEFAULT 0");
@@ -721,9 +692,6 @@ export function openDatabase(dbPath = process.env.PULSO_DB_PATH || DEFAULT_DB_PA
   ensureColumn(db, "wa_contacts", "department_id", "TEXT DEFAULT NULL");
   ensureColumn(db, "wa_contacts", "conv_status", "TEXT NOT NULL DEFAULT 'open'");
   ensureColumn(db, "wa_contacts", "resolved_at", "TEXT DEFAULT NULL");
-  // Serviço ligado ao procedimento da tabela SUS (SIGTAP): código de 10 dígitos e o nome oficial.
-  ensureColumn(db, "services", "sigtap_code", "TEXT NOT NULL DEFAULT ''");
-  ensureColumn(db, "services", "sigtap_name", "TEXT NOT NULL DEFAULT ''");
   ensureColumn(db, "audit_log", "seq", "INTEGER DEFAULT NULL");
   ensureColumn(db, "audit_log", "prev_hash", "TEXT NOT NULL DEFAULT ''");
   ensureColumn(db, "audit_log", "entry_hash", "TEXT NOT NULL DEFAULT ''");
@@ -743,7 +711,7 @@ export function openDatabase(dbPath = process.env.PULSO_DB_PATH || DEFAULT_DB_PA
 
 // Preserve cadastros legados e impeça novas colisões na mesma clínica.
 function ensurePatientIdentityGuards(db) {
-  for (const [column, length] of [["cpf", 11], ["cns", 15]]) {
+  for (const [column, length] of [["cpf", 11]]) {
     const normalized = (field) => `replace(replace(replace(trim(coalesce(${field}, '')), '.', ''), '-', ''), ' ', '')`;
     const incoming = normalized(`NEW.${column}`);
     const stored = normalized(column);

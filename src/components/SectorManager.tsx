@@ -1,15 +1,13 @@
 import React, { useState } from "react";
-import { Eye, Lock, Plus, Save, Trash2, X } from "lucide-react";
+import { Eye, Lock, Plus, Save, Trash, X } from "lucide-react";
 import { api, ApiError, type WaDepartment, type WaTeam, type WaTeamMember } from "../lib/api";
 import { sectorColor, sectorIcon, SECTOR_SUGGESTIONS } from "./SectorHub";
-import "../styles/setores.css";
-import "../styles/equipes.css";
 
 const COLORS = ["menta", "azul", "coral", "sol", "mineral"] as const;
 
 type Draft = { id?: string; name: string; color?: string; memberIds: string[] };
 
-/** Quem atende WhatsApp: Recepção ou Gestão. Médico e enfermagem não entram nas Conversas. */
+/** Quem atende WhatsApp: Recepção ou Gestão. Dentista e auxiliar não entram nas Conversas. */
 export function chatMembers(team: WaTeam): WaTeamMember[] {
   return team.members.filter((m) => !m.accesses || m.accesses.includes("recepcao") || m.accesses.includes("gestao"));
 }
@@ -125,7 +123,7 @@ export const SectorManager: React.FC<{
                       }
                     }}
                   >
-                    <Trash2 size={15} />
+                    <Trash size={15} />
                   </button>
                 </>
               )}

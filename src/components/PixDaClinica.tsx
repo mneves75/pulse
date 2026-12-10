@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
-import { Banknote, CheckCircle2, KeyRound, QrCode, Smartphone } from "lucide-react";
+import { Banknote, CircleCheck, KeyRound, QrCode, Smartphone } from "lucide-react";
+import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
 import { api, ApiError } from "../lib/api";
-import "../styles/pix-clinica.css";
 
 const TIPOS: Array<[string, string]> = [
   ["cnpj", "CNPJ"],
@@ -15,14 +15,51 @@ const TIPOS: Array<[string, string]> = [
  * Pix da clínica: onde fica a chave e como o Pix funciona de verdade.
  * A chave é a da conta da clínica; o Pulso só monta o código no padrão do Banco Central.
  */
-export const PixDaClinica: React.FC<{ onSalvo?: () => void }> = ({ onSalvo }) => {
-  const [f, setF] = useState<{ pixKey: string; pixKeyType: string; pixMerchantName: string; pixMerchantCity: string } | null>(null);
+export interface PixClinicaConfig {
+  pixKey: string;
+  pixKeyType: string;
+  pixMerchantName: string;
+  pixMerchantCity: string;
+  depositRequired: boolean;
+  payAtClinic: boolean;
+}
+
+export const PixDaClinica: React.FC<{ onSalvo?: () => void; initialConfig?: PixClinicaConfig | null }> = ({
+  onSalvo,
+  initialConfig,
+}) => {
+  const [f, setF] = useState<{ pixKey: string; pixKeyType: string; pixMerchantName: string; pixMerchantCity: string } | null>(
+    () =>
+      initialConfig
+        ? {
+            pixKey: initialConfig.pixKey,
+            pixKeyType: initialConfig.pixKeyType,
+            pixMerchantName: initialConfig.pixMerchantName,
+            pixMerchantCity: initialConfig.pixMerchantCity,
+          }
+        : null,
+  );
   const [abrir, setAbrir] = useState(false);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; t: string } | null>(null);
-  const [regras, setRegras] = useState<{ sinal: boolean; naClinica: boolean }>({ sinal: true, naClinica: true });
+  const [regras, setRegras] = useState<{ sinal: boolean; naClinica: boolean }>(() => ({
+    sinal: initialConfig ? initialConfig.depositRequired : true,
+    naClinica: initialConfig ? initialConfig.payAtClinic : true,
+  }));
 
   useEffect(() => {
+    if (initialConfig !== undefined) {
+      if (initialConfig) {
+        setRegras({ sinal: initialConfig.depositRequired, naClinica: initialConfig.payAtClinic });
+        setF({
+          pixKey: initialConfig.pixKey,
+          pixKeyType: initialConfig.pixKeyType,
+          pixMerchantName: initialConfig.pixMerchantName,
+          pixMerchantCity: initialConfig.pixMerchantCity,
+        });
+      }
+      return;
+    }
     api.growth
       .getStudio()
       .then((r) => {
@@ -36,13 +73,22 @@ export const PixDaClinica: React.FC<{ onSalvo?: () => void }> = ({ onSalvo }) =>
         });
       })
       .catch(() => setF({ pixKey: "", pixKeyType: "aleatoria", pixMerchantName: "", pixMerchantCity: "" }));
-  }, []);
+  }, [initialConfig]);
 
-  if (!f) return null;
+  if (!f) {
+    return (
+      <section className="pxc" aria-label="Pix da clínica" style={{ minHeight: 360 }}>
+        <header className="pxc-head">
+          <h2>Pix da clínica</h2>
+          <p className="panel-sub">Carregando configuração Pix…</p>
+        </header>
+      </section>
+    );
+  }
   const tem = f.pixKey.trim().length > 0;
 
-  async function trocarRegra(k: "sinal" | "naClinica") {
-    const n = { ...regras, [k]: !regras[k] };
+  async function trocarRegra(k: "sinal" | "naClinica", checked: boolean) {
+    const n = { ...regras, [k]: checked };
     setRegras(n);
     try {
       await api.growth.updateStudioClinic(k === "sinal" ? { depositRequired: n.sinal } : { payAtClinic: n.naClinica });
@@ -78,26 +124,29 @@ export const PixDaClinica: React.FC<{ onSalvo?: () => void }> = ({ onSalvo }) =>
   return (
     <section className="pxc" aria-label="Pix da clínica">
       <header className="pxc-head">
-        <span className={`pxc-selo ${tem ? "is-ok" : "is-falta"}`}>
-          <KeyRound size={20} />
-        </span>
-        <h2>Pix da clínica</h2>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+          <h2 style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+            <KeyRound size={17} aria-hidden="true" /> Pix da clínica
+          </h2>
+          <button type="button" className={`btn ${tem ? "btn-secondary" : "btn-primary"} btn-sm`} onClick={() => setAbrir((v) => !v)}>
+            {abrir ? "Fechar" : tem ? "Trocar chave" : "Pôr a chave Pix"}
+          </button>
+        </div>
         {tem ? (
-          <p>
-            Recebendo na chave <strong>{f.pixKey}</strong>
-            <br />
-            em nome de {f.pixMerchantName || "—"}
+          <p className="panel-sub">
+            Chave <strong>{f.pixKey}</strong> · {f.pixMerchantName || "—"}
             {f.pixMerchantCity ? `, ${f.pixMerchantCity}` : ""}
           </p>
         ) : (
-          <p>Ainda sem chave. Sem ela não dá para gerar QR nem copia e cola.</p>
+          <p className="panel-sub">Sem chave cadastrada para gerar QR e copia e cola.</p>
         )}
-        <button type="button" className={`btn ${tem ? "btn-secondary" : "btn-primary"} btn-sm`} onClick={() => setAbrir((v) => !v)}>
-          {abrir ? "Fechar" : tem ? "Trocar chave" : "Pôr a chave Pix"}
-        </button>
       </header>
 
-      {msg && <p className={msg.ok ? "pxc-ok" : "pxc-err"}>{msg.ok && <CheckCircle2 size={14} />} {msg.t}</p>}
+      {msg && (
+        <p className={msg.ok ? "p360-feedback-ok" : "p360-feedback-err"} role="status">
+          {msg.ok && <CircleCheck size={14} />} {msg.t}
+        </p>
+      )}
 
       {abrir && (
         <form className="pxc-form" onSubmit={(e) => void salvar(e)}>
@@ -131,60 +180,53 @@ export const PixDaClinica: React.FC<{ onSalvo?: () => void }> = ({ onSalvo }) =>
       )}
 
       <div className="pxc-regras" aria-label="Como o paciente paga no agendamento online">
-        <button type="button" role="switch" aria-checked={regras.sinal} className={`pxc-regra${regras.sinal ? " is-on" : ""}`} onClick={() => void trocarRegra("sinal")}>
-          <i aria-hidden="true" />
-          <strong>Pedir sinal no Pix</strong>
-          <span>Para segurar o horário no agendamento online.</span>
-        </button>
-        <button
-          type="button"
-          role="switch"
-          aria-checked={regras.naClinica}
-          disabled={!regras.sinal}
-          className={`pxc-regra${regras.naClinica && regras.sinal ? " is-on" : ""}`}
-          onClick={() => void trocarRegra("naClinica")}
-        >
-          <i aria-hidden="true" />
-          <strong>Deixar pagar na clínica</strong>
-          <span>{regras.sinal ? "O paciente escolhe: sinal no Pix ou tudo no dia, no dinheiro ou cartão." : "Sem sinal, tudo já é pago na clínica."}</span>
-        </button>
+        <label className="pxc-regra-row">
+          <span className="pxc-regra-copy">
+            <strong>Pedir sinal no Pix</strong>
+            <span>Reserva o horário no agendamento online.</span>
+          </span>
+          <Switch checked={regras.sinal} onCheckedChange={(v) => void trocarRegra("sinal", v)}>
+            <SwitchThumb />
+          </Switch>
+        </label>
+        <label className="pxc-regra-row">
+          <span className="pxc-regra-copy">
+            <strong>Deixar pagar na clínica</strong>
+            <span>{regras.sinal ? "Paciente escolhe entre sinal Pix ou pagar no dia." : "Sem sinal, tudo é pago na clínica."}</span>
+          </span>
+          <Switch checked={regras.naClinica && regras.sinal} disabled={!regras.sinal} onCheckedChange={(v) => void trocarRegra("naClinica", v)}>
+            <SwitchThumb />
+          </Switch>
+        </label>
       </div>
 
       <ol className="pxc-passos">
         <li>
-          <span className="t-azul">
-            <QrCode size={16} />
-          </span>
+          <QrCode size={15} aria-hidden="true" />
           <div>
-            <strong>O Pulso monta o código</strong>
-            <p>Com a sua chave, o valor e um número de identificação, no padrão do Banco Central. Sai o QR e o copia e cola.</p>
+            <strong>Código padrão Banco Central</strong>
+            <p>QR e copia e cola gerados com a chave da clínica.</p>
           </div>
         </li>
         <li>
-          <span className="t-lilas">
-            <Smartphone size={16} />
-          </span>
+          <Smartphone size={15} aria-hidden="true" />
           <div>
-            <strong>O paciente paga no banco dele</strong>
-            <p>Lê o QR ou cola o código. Vê o nome da clínica e o valor certo antes de pagar.</p>
+            <strong>Paciente paga direto no banco</strong>
+            <p>Nome da clínica e valor aparecem antes de confirmar.</p>
           </div>
         </li>
         <li>
-          <span className="t-menta">
-            <Banknote size={16} />
-          </span>
+          <Banknote size={15} aria-hidden="true" />
           <div>
-            <strong>O dinheiro cai direto na conta da clínica</strong>
-            <p>Sem passar pelo Pulso e sem taxa nossa.</p>
+            <strong>Cai direto na conta da clínica</strong>
+            <p>Sem intermediário e sem taxa de plataforma.</p>
           </div>
         </li>
         <li>
-          <span className="t-ambar">
-            <CheckCircle2 size={16} />
-          </span>
+          <CircleCheck size={15} aria-hidden="true" />
           <div>
-            <strong>Quem confere clica em "Recebi"</strong>
-            <p>Este Pix não avisa o Pulso sozinho: confira no app do banco e dê baixa aqui. Baixa automática precisa de Pix cobrança pela API de um banco.</p>
+            <strong>Baixa ao conferir no extrato</strong>
+            <p>Clique em "Recebi" após confirmar o crédito no banco.</p>
           </div>
         </li>
       </ol>

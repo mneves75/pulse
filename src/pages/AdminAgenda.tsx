@@ -1,17 +1,17 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  AlertTriangle,
+  TriangleExclamationPoint,
   Ban,
   Calendar,
   CalendarClock,
   Check,
-  CheckCircle2,
+  CircleCheck,
   ChevronLeft,
   ChevronRight,
   Clock,
   Copy,
   ExternalLink,
-  FileCheck2,
+  FileCheckCorner,
   Lock,
   MessageCircle,
   Eye,
@@ -20,10 +20,10 @@ import {
   QrCode,
   RefreshCw,
   Search,
-  ShieldAlert,
+  ShieldExclamationPoint,
   ShieldCheck,
   Sparkles,
-  Trash2,
+  Trash,
   Tv,
   UserCheck,
   UserPlus,
@@ -31,6 +31,7 @@ import {
   Volume2,
   X,
 } from "lucide-react";
+import { Tabs, TabsList, TabsTab } from "@ui-sdk/react/tabs";
 import {
   ApiError,
   api,
@@ -270,12 +271,18 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
   const [activeAppointment, setActiveAppointment] = useState<AppointmentItem | null>(null);
   // Convênios ativos: o atendimento pode ser "pago por" um deles (Contratos).
   const [payers, setPayers] = useState<ContractPayer[]>([]);
+  const [payersLoadedClinic, setPayersLoadedClinic] = useState<string | null>(null);
   useEffect(() => {
+    const clinicId = ctx?.clinic?.id || "";
+    if (!drawerMode || payersLoadedClinic === clinicId) return;
     api.gestao
       .payers()
-      .then((r) => setPayers(r.payers))
+      .then((r) => {
+        setPayers(r.payers);
+        setPayersLoadedClinic(clinicId);
+      })
       .catch(() => setPayers([]));
-  }, [ctx?.clinic?.id]);
+  }, [drawerMode, ctx?.clinic?.id, payersLoadedClinic]);
   const [patientsCache, setPatientsCache] = useState<PatientBriefItem[]>([]);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
@@ -862,7 +869,6 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
       {/* Cabecalho enxuto + acoes de comando */}
       <header className="ag-header">
         <div className="ag-header-left">
-          <span className="eyebrow">{consultorio ? (initialProfessionalId ? "Consultório · Minha agenda" : "Agenda do dia") : "Operação diária · Agenda Blindada"}</span>
           <h1 className="page-title">
             {viewMode === "day"
               ? formatDayHeadline(selectedDate, todayStr)
@@ -877,21 +883,11 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
               <span className="mono">{waitingRoom.inProgressCount}</span> em consulta
             </p>
           ) : (
-          <p className="ag-subline">
-            <span className="mono">{metrics.totalActive}</span> atendimento(s) ·{" "}
-            <strong className="ag-ok-txt mono">{metrics.shieldPct}% blindados</strong> (
-            <span className="mono">{formatCurrency(metrics.pixPaidCents)}</span> em sinal Pix)
-            {metrics.riskCount > 0 && (
-              <>
-                {" "}
-                ·{" "}
-                <span className="ag-risk-txt">
-                  <strong className="mono">{metrics.riskCount}</strong> em risco de falta (
-                  <span className="mono">{formatCurrency(metrics.pixPendingCents)}</span> pendente)
-                </span>
-              </>
-            )}
-          </p>
+            <p className="ag-subline">
+              <span className="mono">{metrics.totalActive}</span> atendimento(s) ·{" "}
+              <strong className="ag-ok-txt mono">{metrics.shieldPct}% blindados</strong> (
+              <span className="mono">{formatCurrency(metrics.pixPaidCents)}</span> em sinal Pix)
+            </p>
           )}
         </div>
 
@@ -940,9 +936,9 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
       {toast && (
         <div className={`ag-toast is-${toast.kind}`} role="status">
           {toast.kind === "ok" ? (
-            <CheckCircle2 size={16} strokeWidth={2} />
+            <CircleCheck size={16} strokeWidth={2} />
           ) : (
-            <AlertTriangle size={16} strokeWidth={2} />
+            <TriangleExclamationPoint size={16} strokeWidth={2} />
           )}
           <span>{toast.text}</span>
           <button
@@ -961,6 +957,108 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
           {errorMsg}
         </div>
       )}
+
+      {/* ================= BARRA DE CONTROLE DA GRADE ================= */}
+      <section className="ag-toolbar" aria-label="Controles da agenda">
+        <div className="ag-toolbar-group">
+          <div className="ag-nav-cluster">
+            <button
+              type="button"
+              className="ag-icon-btn"
+              onClick={() => handleStepDate(-1)}
+              aria-label={viewMode === "day" ? "Dia anterior" : viewMode === "month" ? "Mês anterior" : "Semana anterior"}
+            >
+              <ChevronLeft size={18} />
+            </button>
+            <button
+              type="button"
+              className="ag-today-btn"
+              onClick={() => setSelectedDate(todayStr)}
+            >
+              Hoje
+            </button>
+            <button
+              type="button"
+              className="ag-icon-btn"
+              onClick={() => handleStepDate(1)}
+              aria-label={viewMode === "day" ? "Próximo dia" : viewMode === "month" ? "Próximo mês" : "Próxima semana"}
+            >
+              <ChevronRight size={18} />
+            </button>
+          </div>
+
+          <input
+            type="date"
+            className="ag-date-input mono"
+            value={selectedDate}
+            onChange={(e) => {
+              if (e.target.value) setSelectedDate(e.target.value);
+            }}
+            aria-label="Escolher data da agenda"
+          />
+
+          <Tabs value={viewMode} onValueChange={(v) => v && setViewMode(v as ViewMode)}>
+            <TabsList className="ag-segmented" aria-label="Modo de visualização">
+              <TabsTab value="day" className={`ag-seg-btn ${viewMode === "day" ? "is-active" : ""}`}>
+                Dia
+              </TabsTab>
+              <TabsTab value="week" className={`ag-seg-btn ${viewMode === "week" ? "is-active" : ""}`}>
+                Semana
+              </TabsTab>
+              <TabsTab value="month" className={`ag-seg-btn ${viewMode === "month" ? "is-active" : ""}`}>
+                Mês
+              </TabsTab>
+            </TabsList>
+          </Tabs>
+        </div>
+
+        <div className="ag-toolbar-group ag-toolbar-filters">
+          <div className="ag-search-wrap">
+            <Search size={15} className="ag-search-icon" />
+            <input
+              type="search"
+              className="ag-search-input"
+              placeholder="Buscar paciente ou procedimento..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+            />
+          </div>
+
+          <select
+            className="ag-select"
+            value={selectedProfId}
+            onChange={(e) => setSelectedProfId(e.target.value)}
+            aria-label="Filtrar por profissional"
+          >
+            <option value="all">Todos os profissionais ({professionals.length})</option>
+            {professionals.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+
+          <div className="ag-filter-chips">
+            {[
+              { id: "all", label: "Todos" },
+              { id: "risk", label: `Risco (${metrics.riskCount})` },
+              { id: "pending_pix", label: `Pix pendente (${metrics.pixPendingCount})` },
+              { id: "waiting", label: "Na clínica" },
+            ]
+              .filter((chip) => !consultorio || chip.id === "all" || chip.id === "waiting")
+              .map((chip) => (
+              <button
+                key={chip.id}
+                type="button"
+                className={`ag-chip ${quickFilter === chip.id ? "is-active" : ""}`}
+                onClick={() => setQuickFilter(chip.id as QuickFilter)}
+              >
+                {chip.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      </section>
 
       {/* ================= FAIXA DE SALA DE ESPERA AO VIVO ================= */}
       <section className="panel ag-waiting-panel" aria-label="Sala de espera ao vivo">
@@ -993,7 +1091,11 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
           </button>
         </div>
 
-        {waitingRoom.ordered.length === 0 ? (
+        {loading && !agendaData ? (
+          <div className="ag-waiting-empty" aria-busy="true">
+            <span className="sk sk-line w-48" />
+          </div>
+        ) : waitingRoom.ordered.length === 0 ? (
           <div className="ag-waiting-empty">
             <Clock size={18} strokeWidth={1.8} />
             <span>
@@ -1045,13 +1147,13 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
                     )}
                     {pixPending && (
                       <span className="ag-flag is-alerta">
-                        <ShieldAlert size={13} strokeWidth={2} />
+                        <ShieldExclamationPoint size={13} strokeWidth={2} />
                         Pix {formatCurrency(appt.depositCents)}
                       </span>
                     )}
                     {appt.patient?.allergies && !/^(nenhuma|nao|não|sem alergia)/i.test(appt.patient.allergies.trim()) && (
                       <span className="ag-flag is-erro" title={appt.patient.allergies}>
-                        <AlertTriangle size={13} strokeWidth={2} />
+                        <TriangleExclamationPoint size={13} strokeWidth={2} />
                         Alergia
                       </span>
                     )}
@@ -1144,7 +1246,7 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
                         disabled={isBusy}
                         onClick={() => void runTransition(appt, "completed")}
                       >
-                        <CheckCircle2 size={14} strokeWidth={2} />
+                        <CircleCheck size={14} strokeWidth={2} />
                         <span>Concluído</span>
                       </button>
                     )}
@@ -1168,124 +1270,6 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
             })}
           </div>
         )}
-      </section>
-
-      {/* ================= BARRA DE CONTROLE DA GRADE ================= */}
-      <section className="ag-toolbar" aria-label="Controles da agenda">
-        <div className="ag-toolbar-group">
-          <div className="ag-nav-cluster">
-            <button
-              type="button"
-              className="ag-icon-btn"
-              onClick={() => handleStepDate(-1)}
-              aria-label={viewMode === "day" ? "Dia anterior" : viewMode === "month" ? "Mês anterior" : "Semana anterior"}
-            >
-              <ChevronLeft size={18} />
-            </button>
-            <button
-              type="button"
-              className="ag-today-btn"
-              onClick={() => setSelectedDate(todayStr)}
-            >
-              Hoje
-            </button>
-            <button
-              type="button"
-              className="ag-icon-btn"
-              onClick={() => handleStepDate(1)}
-              aria-label={viewMode === "day" ? "Próximo dia" : viewMode === "month" ? "Próximo mês" : "Próxima semana"}
-            >
-              <ChevronRight size={18} />
-            </button>
-          </div>
-
-          <input
-            type="date"
-            className="ag-date-input mono"
-            value={selectedDate}
-            onChange={(e) => {
-              if (e.target.value) setSelectedDate(e.target.value);
-            }}
-            aria-label="Escolher data da agenda"
-          />
-
-          <div className="ag-segmented" role="tablist" aria-label="Modo de visualização">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={viewMode === "day"}
-              className={`ag-seg-btn ${viewMode === "day" ? "is-active" : ""}`}
-              onClick={() => setViewMode("day")}
-            >
-              Dia
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={viewMode === "week"}
-              className={`ag-seg-btn ${viewMode === "week" ? "is-active" : ""}`}
-              onClick={() => setViewMode("week")}
-            >
-              Semana
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={viewMode === "month"}
-              className={`ag-seg-btn ${viewMode === "month" ? "is-active" : ""}`}
-              onClick={() => setViewMode("month")}
-            >
-              Mês
-            </button>
-          </div>
-        </div>
-
-        <div className="ag-toolbar-group ag-toolbar-filters">
-          <div className="ag-search-wrap">
-            <Search size={15} className="ag-search-icon" />
-            <input
-              type="search"
-              className="ag-search-input"
-              placeholder="Buscar paciente ou procedimento..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-            />
-          </div>
-
-          <select
-            className="ag-select"
-            value={selectedProfId}
-            onChange={(e) => setSelectedProfId(e.target.value)}
-            aria-label="Filtrar por profissional"
-          >
-            <option value="all">Todos os profissionais ({professionals.length})</option>
-            {professionals.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </select>
-
-          <div className="ag-filter-chips">
-            {[
-              { id: "all", label: "Todos" },
-              { id: "risk", label: `Risco (${metrics.riskCount})` },
-              { id: "pending_pix", label: `Pix pendente (${metrics.pixPendingCount})` },
-              { id: "waiting", label: "Na clínica" },
-            ]
-              .filter((chip) => !consultorio || chip.id === "all" || chip.id === "waiting")
-              .map((chip) => (
-              <button
-                key={chip.id}
-                type="button"
-                className={`ag-chip ${quickFilter === chip.id ? "is-active" : ""}`}
-                onClick={() => setQuickFilter(chip.id as QuickFilter)}
-              >
-                {chip.label}
-              </button>
-            ))}
-          </div>
-        </div>
       </section>
 
       {/* ================= ESTRUTURA DOMINANTE: GRADE HORARIA DIA / SEMANA ================= */}
@@ -1378,12 +1362,7 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
                                 })
                               }
                               aria-label={`Novo encaixe com ${prof.name} às ${slotTime}`}
-                            >
-                              <span className="ag-slot-hint">
-                                <Plus size={13} />
-                                {slotTime}
-                              </span>
-                            </button>
+                            />
                           );
                         })}
 
@@ -1439,7 +1418,7 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
                                           className="ag-mini-badge is-alerta"
                                           title="Sinal Pix pendente"
                                         >
-                                          <ShieldAlert size={11} /> Pix pend.
+                                          <ShieldExclamationPoint size={11} /> Pix pend.
                                         </span>
                                       )}
                                       {!consultorio && risk && !pixPending && (
@@ -1527,7 +1506,7 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
                                 )}
                                 {!consultorio && appt.depositCents > 0 && appt.depositStatus === "pending" && (
                                   <span className="ag-flag is-alerta">
-                                    <ShieldAlert size={12} /> Pix pendente (
+                                    <ShieldExclamationPoint size={12} /> Pix pendente (
                                     {formatCurrency(appt.depositCents)})
                                   </span>
                                 )}
@@ -1652,7 +1631,7 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
                               <span className="mono ag-week-time">{appt.time}</span>
                               <span className="ag-week-icons">
                                 {pixPaid && <ShieldCheck size={13} className="ag-ok-txt" aria-label="Sinal Pix pago" />}
-                                {pixPending && <ShieldAlert size={13} className="ag-risk-txt" aria-label="Sinal Pix pendente" />}
+                                {pixPending && <ShieldExclamationPoint size={13} className="ag-risk-txt" aria-label="Sinal Pix pendente" />}
                                 {isBlock && <Lock size={12} />}
                               </span>
                             </div>
@@ -1707,7 +1686,7 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
           <aside className="ag-drawer">
             <div className="ag-drawer-head">
               <div>
-                <span className="eyebrow">
+                <p className="ag-drawer-kicker">
                   {drawerMode === "detail"
                     ? activeAppointment?.kind === "block"
                       ? "Bloqueio de agenda"
@@ -1715,7 +1694,7 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
                     : drawerMode === "block"
                       ? "Travar agenda"
                       : "Agendamento manual"}
-                </span>
+                </p>
                 <h2 className="ag-drawer-title">
                   {drawerMode === "detail"
                     ? activeAppointment?.kind === "block"
@@ -1773,7 +1752,7 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
 
                     {formError && (
                       <div className="ag-form-alert" role="alert">
-                        <AlertTriangle size={16} />
+                        <TriangleExclamationPoint size={16} />
                         <div>
                           <p>{formError}</p>
                           {conflictOffer && (
@@ -2138,7 +2117,7 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
                 ) : (
                   <div className="ag-created-card">
                     <div className="ag-created-badge">
-                      <CheckCircle2 size={20} />
+                      <CircleCheck size={20} />
                       <div>
                         <strong>Agendamento gravado na agenda</strong>
                         <p>
@@ -2159,7 +2138,7 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
                           className="ag-pix-qr"
                         />
                         <div className="ag-pix-info">
-                          <span className="eyebrow">Sinal Pix gerado</span>
+                          <span className="ag-section-label">Sinal Pix gerado</span>
                           <strong className="mono">
                             {formatCurrency(createdResult.appointment.depositCents)}
                           </strong>
@@ -2227,7 +2206,8 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
                   const isBlock = appt.kind === "block" || appt.status === "blocked";
                   const st = STATUS_META[appt.status] || STATUS_META.scheduled;
                   const isBusy = busyId === appt.id;
-                  const pixPending = appt.depositCents > 0 && appt.depositStatus === "pending";
+                  const isTerminalStatus = ["completed", "no_show", "cancelled", "blocked"].includes(appt.status);
+                  const pixPending = !isTerminalStatus && appt.depositCents > 0 && appt.depositStatus === "pending";
                   const pixPaid = appt.depositCents > 0 && appt.depositStatus === "paid";
 
                   return (
@@ -2241,7 +2221,7 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
 
                       {appt.patient?.allergies && (
                         <div className="ag-allergy-banner" role="alert">
-                          <AlertTriangle size={16} />
+                          <TriangleExclamationPoint size={16} />
                           <div>
                             <strong>Alerta de alergia</strong>
                             <p>{appt.patient.allergies}</p>
@@ -2316,38 +2296,12 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
                                 </dd>
                               </div>
                             )}
-                            {!consultorio && appt.contractId && payers.find((pg) => pg.id === appt.contractId)?.clientType === "prefeitura" && (
-                              <div>
-                                <dt>Autorização da prefeitura</dt>
-                                <dd>
-                                  <input
-                                    key={appt.id}
-                                    className="input ag-payer mono"
-                                    maxLength={13}
-                                    placeholder="Nº da guia (se houver)"
-                                    defaultValue={appt.susAutorizacao || ""}
-                                    aria-label="Número da autorização ou guia da prefeitura"
-                                    onBlur={async (e) => {
-                                      const v = e.target.value.toUpperCase().replace(/[^0-9A-Z]/g, "");
-                                      if (v === (appt.susAutorizacao || "")) return;
-                                      try {
-                                        const r = await api.gestao.setPayer(appt.id, appt.contractId || null, v);
-                                        setActiveAppointment({ ...appt, susAutorizacao: r.susAutorizacao });
-                                        setToast({ kind: "ok", text: v ? "Autorização salva: vai no BPA." : "Autorização tirada." });
-                                      } catch (err) {
-                                        setToast({ kind: "erro", text: err instanceof ApiError ? err.message : "Não foi possível salvar a autorização." });
-                                      }
-                                    }}
-                                  />
-                                </dd>
-                              </div>
-                            )}
                             <div>
                               <dt>Pré-triagem digital</dt>
                               <dd>
                                 {appt.triageCompletedAt ? (
                                   <span className="ag-ok-txt">
-                                    <FileCheck2 size={14} style={{ verticalAlign: "-2px" }} />{" "}
+                                    <FileCheckCorner size={14} style={{ verticalAlign: "-2px" }} />{" "}
                                     Preenchida pelo paciente
                                   </span>
                                 ) : (
@@ -2382,7 +2336,7 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
 
                       {!isBlock && !consultorio && (
                         <div className="ag-detail-section">
-                          <span className="eyebrow">Fluxo de atendimento (1 clique)</span>
+                          <h3 className="ag-section-label">Fluxo de atendimento</h3>
                           <div className="ag-action-grid">
                             {appt.status !== "waiting" &&
                               appt.status !== "called" &&
@@ -2429,14 +2383,14 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
                               </button>
                             )}
 
-                            {appt.status !== "completed" && appt.status !== "cancelled" && (
+                            {["scheduled", "confirmed", "waiting", "called", "in_progress"].includes(appt.status) && (
                               <button
                                 type="button"
                                 className="btn-secondary ag-btn-h44 ag-btn-ok-outline"
                                 disabled={isBusy}
                                 onClick={() => void runTransition(appt, "completed")}
                               >
-                                <CheckCircle2 size={16} />
+                                <CircleCheck size={16} />
                                 <span>Concluir atendimento</span>
                               </button>
                             )}
@@ -2453,21 +2407,19 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
                               </button>
                             )}
 
-                            {appt.status !== "no_show" &&
-                              appt.status !== "completed" &&
-                              appt.status !== "cancelled" && (
-                                <button
-                                  type="button"
-                                  className="btn-secondary ag-btn-h44 ag-btn-danger-outline"
-                                  disabled={isBusy}
-                                  onClick={() => void runTransition(appt, "no_show")}
-                                >
-                                  <UserX size={16} />
-                                  <span>Marcar Falta (No-Show)</span>
-                                </button>
-                              )}
+                            {["scheduled", "confirmed", "waiting", "called"].includes(appt.status) && (
+                              <button
+                                type="button"
+                                className="btn-secondary ag-btn-h44 ag-btn-danger-outline"
+                                disabled={isBusy}
+                                onClick={() => void runTransition(appt, "no_show")}
+                              >
+                                <UserX size={16} />
+                                <span>Marcar Falta (No-Show)</span>
+                              </button>
+                            )}
 
-                            {appt.status !== "cancelled" && appt.status !== "completed" && (
+                            {["scheduled", "confirmed", "waiting", "called"].includes(appt.status) && (
                               <button
                                 type="button"
                                 className="btn-ghost ag-btn-h44"
@@ -2484,7 +2436,7 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
 
                       {!isBlock && !consultorio && (
                         <div className="ag-detail-section">
-                          <span className="eyebrow">Comunicação & Portal do Paciente</span>
+                          <h3 className="ag-section-label">Comunicação e portal do paciente</h3>
                           <div className="ag-link-row">
                             {appt.whatsappConfirmUrl && (
                               <a
@@ -2535,7 +2487,7 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
 
                       <div className="ag-detail-section">
                         <div className="ag-field-row-head">
-                          <span className="eyebrow">Ajustar horário / reagendar</span>
+                          <h3 className="ag-section-label">Ajustar horário</h3>
                           <button
                             type="button"
                             className="ag-text-btn"
@@ -2549,7 +2501,7 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
                           <form className="ag-form" onSubmit={(e) => void handleSaveReschedule(e)}>
                             {formError && (
                               <div className="ag-form-alert" role="alert">
-                                <AlertTriangle size={15} />
+                                <TriangleExclamationPoint size={15} />
                                 <span>{formError}</span>
                               </div>
                             )}
@@ -2643,7 +2595,7 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
                             disabled={isBusy}
                             onClick={() => void handleDeleteBlockOrAppt(appt)}
                           >
-                            <Trash2 size={16} />
+                            <Trash size={16} />
                             <span>Remover bloqueio</span>
                           </button>
                         </div>

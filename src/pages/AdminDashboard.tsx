@@ -1,26 +1,17 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { ClinicStat } from "../components/ClinicStat";
+import { Tabs, TabsList, TabsTab } from "@ui-sdk/react/tabs";
 import {
-  AlertTriangle,
-  ArrowUpRight,
   CalendarClock,
   Check,
-  Clock,
-  Landmark,
   MessageCircle,
-  Minus,
-  Plus,
-  QrCode,
   RefreshCw,
-  ShieldCheck,
   Tv,
   Wallet,
 } from "lucide-react";
 import {
   api,
-  formatCompetencia,
   formatCurrency,
-  formatCurrencyReais,
   formatNumberBr,
   type AdminContextResponse,
   type OverviewImmediateAction,
@@ -87,9 +78,7 @@ function formatTodayHeader(isoDate?: string): string {
   });
 }
 
-/* ================= CARD ESCURO DE ASSINATURA (FLUX SLEEP STYLE) ================= */
-
-const DarkRevenueChartCard: React.FC<{
+const RevenueChartCard: React.FC<{
   series: OverviewSeriesPoint[];
   windowDays: SeriesWindow;
   loadingWindow: boolean;
@@ -155,62 +144,51 @@ const DarkRevenueChartCard: React.FC<{
 
   const count = Math.max(series.length, 1);
   const slotW = chartW / count;
-  const barW = Math.min(20, Math.max(7, slotW * 0.34));
+  const barW = Math.min(18, Math.max(6, slotW * 0.34));
   const barGap = 4;
   const labelEvery = count <= 8 ? 1 : count <= 16 ? 2 : 5;
 
   return (
-    <section className="bento-dark-card" aria-label="Série real do caixa">
-      <div className="bento-dark-head">
-        <div className="bento-dark-title-row">
-          <span className="bento-dark-icon" aria-hidden="true">
-            <Wallet size={16} strokeWidth={2} />
-          </span>
-          <h2 className="bento-dark-title">Série real do caixa</h2>
-        </div>
+    <section className="bento-chart-card" aria-label="Série real do caixa">
+      <div className="bento-chart-head">
+        <h2 className="bento-card-title" style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+          <Wallet size={16} strokeWidth={2} aria-hidden="true" />
+          Série real do caixa
+        </h2>
 
-        <div className="bento-dark-seg" role="group" aria-label="Período do gráfico">
-          {([7, 14, 30] as SeriesWindow[]).map((days) => (
-            <button
-              key={days}
-              type="button"
-              className={`bento-dark-seg-btn${windowDays === days ? " is-active" : ""}`}
-              aria-pressed={windowDays === days}
-              disabled={loadingWindow && windowDays !== days}
-              onClick={() => onChangeWindow(days)}
-            >
-              {days}d
-            </button>
-          ))}
-        </div>
+        <Tabs value={String(windowDays)} onValueChange={(v) => !loadingWindow && v && onChangeWindow(Number(v) as SeriesWindow)}>
+          <TabsList aria-label="Período do gráfico">
+            {([7, 14, 30] as SeriesWindow[]).map((days) => (
+              <TabsTab key={days} value={String(days)}>
+                {days}d
+              </TabsTab>
+            ))}
+          </TabsList>
+        </Tabs>
       </div>
 
-      <div className="bento-dark-metrics">
-        <div className="bento-dark-stat">
-          <span className="bento-stat-pill is-lime" aria-hidden="true" />
+      <div className="bento-chart-metrics">
+        <div className="bento-chart-stat">
+          <span className="bento-stat-swatch is-primary" aria-hidden="true" />
           <div>
             <div className="bento-dark-stat-val">{formatCurrency(totals.confirmed)}</div>
             <div className="bento-dark-stat-lbl">Confirmado ({windowDays}d)</div>
           </div>
         </div>
 
-        <div className="bento-dark-stat">
-          <span className="bento-stat-pill is-blue" aria-hidden="true" />
+        <div className="bento-chart-stat">
+          <span className="bento-stat-swatch is-muted" aria-hidden="true" />
           <div>
             <div className="bento-dark-stat-val">{formatCurrency(totals.avoided)}</div>
-            <div className="bento-dark-stat-lbl">No-show evitado ({depositProtectionRatePct}% Pix)</div>
+            <div className="bento-dark-stat-lbl">Falta evitada ({depositProtectionRatePct}% Pix)</div>
           </div>
         </div>
 
         {activePoint && (
           <div className="bento-dark-selected">
-            <span className="bento-dark-sel-day">{activePoint.label}</span>
-            <strong className="bento-dark-sel-val">
-              {formatCurrency(activePoint.confirmedCents)}
-            </strong>
-            <span className="bento-dark-sel-sub">
-              {activePoint.total} consulta(s)
-            </span>
+            <span>{activePoint.label}</span>
+            <strong>{formatCurrency(activePoint.confirmedCents)}</strong>
+            <span>{activePoint.total} consulta(s)</span>
           </div>
         )}
       </div>
@@ -220,38 +198,14 @@ const DarkRevenueChartCard: React.FC<{
           viewBox={`0 0 ${svgW} ${svgH}`}
           className="bento-chart-svg"
           role="img"
-          aria-label="Barras de receita confirmada e no-show evitado por dia"
+          aria-label="Barras de receita confirmada e falta evitada por dia"
         >
-          <defs>
-            <pattern
-              id="pulsoHatch"
-              width="6"
-              height="6"
-              patternUnits="userSpaceOnUse"
-              patternTransform="rotate(45)"
-            >
-              <line
-                x1="0"
-                y1="0"
-                x2="0"
-                y2="6"
-                stroke="rgba(255,255,255,0.22)"
-                strokeWidth="2"
-              />
-            </pattern>
-          </defs>
-
+          <line x1={padX} y1={padTop + chartH} x2={svgW - padX} y2={padTop + chartH} stroke="var(--linha)" strokeWidth="1" />
           {series.map((pt, idx) => {
             const xCenter = padX + idx * slotW + slotW / 2;
             const isSelected = idx === selectedIndex;
-            const confirmedH = Math.max(
-              pt.confirmedCents > 0 ? 18 : 26,
-              (pt.confirmedCents / maxVal) * chartH,
-            );
-            const avoidedH = Math.max(
-              pt.noShowAvoidedCents > 0 ? 14 : 18,
-              (pt.noShowAvoidedCents / maxVal) * chartH,
-            );
+            const confirmedH = Math.max(pt.confirmedCents > 0 ? 8 : 3, (pt.confirmedCents / maxVal) * chartH);
+            const avoidedH = Math.max(pt.noShowAvoidedCents > 0 ? 6 : 2, (pt.noShowAvoidedCents / maxVal) * chartH);
 
             const x1 = xCenter - barW - barGap / 2;
             const x2 = xCenter + barGap / 2;
@@ -265,7 +219,7 @@ const DarkRevenueChartCard: React.FC<{
                 role="button"
                 tabIndex={0}
                 className="bento-bar-group"
-                aria-label={`${pt.label}: confirmado ${formatCurrency(pt.confirmedCents)}, no-show evitado ${formatCurrency(pt.noShowAvoidedCents)}`}
+                aria-label={`${pt.label}: confirmado ${formatCurrency(pt.confirmedCents)}, falta evitada ${formatCurrency(pt.noShowAvoidedCents)}`}
                 onClick={() => setSelectedIndex(idx)}
                 onKeyDown={(e) => {
                   if (e.key === "Enter" || e.key === " ") {
@@ -274,31 +228,10 @@ const DarkRevenueChartCard: React.FC<{
                   }
                 }}
               >
-                <rect
-                  x={x1}
-                  y={y1}
-                  width={barW}
-                  height={confirmedH}
-                  rx={Math.min(9, barW / 2)}
-                  className={`bento-bar-c${isSelected ? " is-sel" : ""}`}
-                  fill={pt.confirmedCents > 0 || isSelected ? undefined : "url(#pulsoHatch)"}
-                />
-                <rect
-                  x={x2}
-                  y={y2}
-                  width={barW}
-                  height={avoidedH}
-                  rx={Math.min(9, barW / 2)}
-                  className={`bento-bar-a${isSelected ? " is-sel" : ""}`}
-                  fill={pt.noShowAvoidedCents > 0 || isSelected ? undefined : "url(#pulsoHatch)"}
-                />
+                <rect x={x1} y={y1} width={barW} height={confirmedH} rx={3} className={`bento-bar-c${isSelected ? " is-sel" : ""}`} />
+                <rect x={x2} y={y2} width={barW} height={avoidedH} rx={3} className={`bento-bar-a${isSelected ? " is-sel" : ""}`} />
                 {showLabel && (
-                  <text
-                    x={xCenter}
-                    y={svgH - 8}
-                    textAnchor="middle"
-                    className={`bento-chart-lbl${isSelected ? " is-active" : ""}`}
-                  >
+                  <text x={xCenter} y={svgH - 8} textAnchor="middle" className={`bento-chart-lbl${isSelected ? " is-active" : ""}`}>
                     {pt.label}
                   </text>
                 )}
@@ -310,8 +243,6 @@ const DarkRevenueChartCard: React.FC<{
     </section>
   );
 };
-
-/* ================= COMPONENTE PRINCIPAL: RAIO-X DO DIA ================= */
 
 export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   ctx,
@@ -325,12 +256,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [loadingWindow, setLoadingWindow] = useState(false);
   const [busyActionId, setBusyActionId] = useState<string | null>(null);
   const [doneActionIds, setDoneActionIds] = useState<Record<string, string>>({});
-  const [noShowsPerMonth, setNoShowsPerMonth] = useState<number>(10);
 
   const clinic = overview?.clinic || ctx.clinic;
   const kpis = overview?.kpis;
   const today = overview?.today;
-  const sus = overview?.susSummary;
   const series = customSeries || overview?.series14d || [];
   const actions = overview?.immediateActions || [];
   const funnel = overview?.funnel || [];
@@ -391,9 +320,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   }, [actions]);
 
   const weekStrip = useMemo(() => buildWeekStrip(today?.date), [today?.date]);
-  const avgTicket = 440;
-  const savedPerYear = Math.round(noShowsPerMonth * avgTicket * 0.75 * 12);
-  const susChanges = (sus?.revokedCount || 0) + (sus?.priceChangesCount || 0);
   const funnelMax = useMemo(
     () => Math.max(1, ...funnel.map((f) => f.estimatedValueCents || 0)),
     [funnel],
@@ -401,43 +327,46 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   if (!overview || !kpis || !today) {
     return (
-      <div className="bento-card" style={{ padding: 32 }}>
-        <h2 className="panel-title">Carregando Raio-X do dia...</h2>
-        <p className="page-sub">Sincronizando caixa, agenda e inteligência DATASUS.</p>
+      <div className="bento-page">
+        <header className="bento-head">
+          <h1 className="bento-title">Raio-X do dia</h1>
+        </header>
+        <div className="bento-grid-main">
+          <div className="bento-col-primary">
+            <div className="bento-kpi-row" style={{ minHeight: 98 }} />
+            <div className="bento-chart-card" style={{ minHeight: 320 }} />
+          </div>
+          <div className="bento-col-side">
+            <div className="bento-card" style={{ minHeight: 320 }} />
+          </div>
+        </div>
       </div>
     );
   }
 
   return (
     <div className="bento-page">
-      {/* Cabecalho direto (Medix + Flux) */}
       <header className="bento-head">
         <div>
           <h1 className="bento-title">Raio-X do dia</h1>
-          <p className="bento-sub">
-            Quanto já está garantido no caixa hoje, onde há sangria e onde agir agora.
-          </p>
         </div>
 
         <div className="bento-head-right">
           <span className="bento-date-pill">{formatTodayHeader(today.date)}</span>
           <button
             type="button"
-            className="bento-pill-btn"
+            className="btn btn-secondary btn-sm"
             onClick={onRefresh}
             disabled={refreshing}
           >
-            <RefreshCw size={14} strokeWidth={2} className={refreshing ? "ag-spin" : ""} />
+            <RefreshCw size={14} strokeWidth={2} className={refreshing ? "ag-spin" : ""} aria-hidden="true" />
             <span>{refreshing ? "Atualizando" : "Atualizar"}</span>
           </button>
         </div>
       </header>
 
-      {/* Grid Principal 2 Colunas (Estilo Medix + Flux) */}
       <div className="bento-grid-main">
-        {/* ================= COLUNA ESQUERDA (PRINCIPAL) ================= */}
         <div className="bento-col-primary">
-          {/* 4 KPIs leves com icones circulares pasteis */}
           <div className="bento-kpi-row">
             <ClinicStat
               icon="shieldCheck"
@@ -447,7 +376,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               value={formatCurrency(today.guaranteedCents)}
               sub={`de ${formatCurrency(today.expectedRevenueCents)} previstos`}
               bar={today.expectedRevenueCents ? today.guaranteedCents / today.expectedRevenueCents : 0}
-              barLabel={`${kpis.depositProtectionRatePct}% com sinal Pix`}
+              barLabel={`${kpis.depositProtectionRatePct}% Pix`}
               onClick={() => navigate(adminPathFor("agenda"))}
             />
             <ClinicStat
@@ -462,24 +391,22 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             <ClinicStat
               icon="calendarCheck"
               tone="menta"
-              label="Falta evitada (30 dias)"
+              label="Falta evitada (30d)"
               value={formatCurrency(kpis.noShowAvoidedCents)}
               sub={`Sinais Pix: ${formatCurrency(kpis.depositsPaid30dCents)}`}
               onClick={() => navigate(adminPathFor("financeiro"))}
             />
             <ClinicStat
-              icon="hospital"
+              icon="clipboard"
               tone="lilas"
-              label={`Mudanças na tabela SUS ${sus?.latestCompetencia ? formatCompetencia(sus.latestCompetencia) : ""}`}
-              value={formatNumberBr(susChanges)}
-              sub={`${sus?.revokedCount || 0} revogados · ${sus?.priceChangesCount || 0} reajustes`}
-              badge={`+${sus?.newCount || 0} novos`}
-              onClick={() => navigate(adminPathFor("sus"))}
+              label="Planos parados"
+              value={formatNumberBr(kpis.moneyAtRiskBreakdown.stalledProposals.count)}
+              sub={`${formatCurrency(kpis.moneyAtRiskBreakdown.stalledProposals.cents)} em aberto`}
+              onClick={() => navigate(adminPathFor("radar"))}
             />
           </div>
 
-          {/* Card Escuro de Assinatura (Grafico 14d em Verde-Lima) */}
-          <DarkRevenueChartCard
+          <RevenueChartCard
             series={series}
             windowDays={windowDays}
             loadingWindow={loadingWindow}
@@ -487,48 +414,36 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             depositProtectionRatePct={kpis.depositProtectionRatePct}
           />
 
-          {/* Fila de Acao Imediata (Filtros em Pilulas + Lista Limpa) */}
           <section className="bento-card">
             <div className="bento-card-head">
-              <div>
-                <h2 className="bento-card-title">Fila de ação imediata</h2>
-                <p className="bento-card-sub">
-                  Priorizada por urgência e dinheiro em jogo agora
-                </p>
-              </div>
+              <h2 className="bento-card-title">Fila de ação imediata</h2>
               <button
                 type="button"
                 className="bento-link-btn"
                 onClick={() => navigate(adminPathFor("radar"))}
               >
-                <span>Ver tudo no Radar</span>
-                <ArrowUpRight size={14} strokeWidth={2} />
+                Abrir Radar
               </button>
             </div>
 
-            <div className="bento-filter-pills" role="tablist" aria-label="Filtrar ações">
-              {(
-                [
-                  { id: "all", label: "Todas", count: countsByKind.all },
-                  { id: "pending_deposit", label: "Sinal Pix", count: countsByKind.pending_deposit },
-                  { id: "waiting_room", label: "Recepção", count: countsByKind.waiting_room },
-                  { id: "stalled_proposal", label: "Orçamentos", count: countsByKind.stalled_proposal },
-                  { id: "overdue_return", label: "Retornos", count: countsByKind.overdue_return },
-                ] as const
-              ).map((tab) => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={actionFilter === tab.id}
-                  className={`bento-filter-pill${actionFilter === tab.id ? " is-active" : ""}`}
-                  onClick={() => setActionFilter(tab.id)}
-                >
-                  <span>{tab.label}</span>
-                  <span className="bento-filter-count">{tab.count}</span>
-                </button>
-              ))}
-            </div>
+            <Tabs value={actionFilter} onValueChange={(v) => v && setActionFilter(v as ActionFilter)}>
+              <TabsList aria-label="Filtrar ações">
+                {(
+                  [
+                    { id: "all", label: "Todas", count: countsByKind.all },
+                    { id: "pending_deposit", label: "Sinal Pix", count: countsByKind.pending_deposit },
+                    { id: "waiting_room", label: "Recepção", count: countsByKind.waiting_room },
+                    { id: "stalled_proposal", label: "Orçamentos", count: countsByKind.stalled_proposal },
+                    { id: "overdue_return", label: "Retornos", count: countsByKind.overdue_return },
+                  ] as const
+                ).map((t) => (
+                  <TabsTab key={t.id} value={t.id}>
+                    <span>{t.label}</span>
+                    <span className="seg-tab-count">{t.count}</span>
+                  </TabsTab>
+                ))}
+              </TabsList>
+            </Tabs>
 
             <div className="bento-action-list">
               {filteredActions.slice(0, 6).map((act) => {
@@ -554,15 +469,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
                     <div className="bento-row-cta">
                       {doneMsg ? (
-                        <span className="bento-delta is-mint">
-                          <Check size={12} /> {doneMsg}
+                        <span className="badge badge-ok">
+                          <Check size={12} aria-hidden="true" /> {doneMsg}
                         </span>
                       ) : (
                         <>
                           {act.kind === "pending_deposit" && act.appointmentId && (
                             <button
                               type="button"
-                              className="bento-mini-pill is-dark"
+                              className="btn btn-primary btn-sm"
                               disabled={isBusy}
                               onClick={() => handleQuickAction(act)}
                             >
@@ -572,11 +487,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           {act.kind === "waiting_room" && act.appointmentId && (
                             <button
                               type="button"
-                              className="bento-mini-pill is-dark"
+                              className="btn btn-primary btn-sm"
                               disabled={isBusy}
                               onClick={() => handleQuickAction(act)}
                             >
-                              <Tv size={12} /> Chamar TV
+                              <Tv size={12} aria-hidden="true" /> Chamar TV
                             </button>
                           )}
                           {act.whatsappUrl && (
@@ -584,9 +499,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                               href={act.whatsappUrl}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="bento-mini-pill"
+                              className="btn btn-secondary btn-sm"
                             >
-                              <MessageCircle size={12} /> WhatsApp
+                              <MessageCircle size={12} aria-hidden="true" /> WhatsApp
                             </a>
                           )}
                         </>
@@ -605,13 +520,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </section>
         </div>
 
-        {/* ================= COLUNA DIREITA (MEDIX SIDE PANEL) ================= */}
         <aside className="bento-col-side">
-          {/* Agenda de Hoje + Mini-Calendario Semanal */}
           <section className="bento-card">
             <div className="bento-card-head">
               <h2 className="bento-card-title">Agenda de hoje</h2>
-              <span className="bento-delta is-neutral">{today.total} horários</span>
+              <span className="badge badge-neutro">{today.total} horários</span>
             </div>
 
             <div className="bento-week-strip" aria-label="Semana atual">
@@ -620,7 +533,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   key={`${d.dow}-${d.day}`}
                   className={`bento-week-day${d.isToday ? " is-today" : ""}`}
                 >
-                  <span className="bento-week-dow">{d.dow}</span>
+                  <span>{d.dow}</span>
                   <span className="bento-week-num">{String(d.day).padStart(2, "0")}</span>
                 </div>
               ))}
@@ -639,9 +552,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     <span className="bento-today-time">{appt.time}</span>
                     <div className="bento-today-info">
                       <strong>{appt.patient?.name || appt.title}</strong>
-                      <span>{appt.service?.name || appt.professional?.name || ''}</span>
+                      <span>{appt.service?.name || appt.professional?.name || ""}</span>
                     </div>
-                    <span className={`bento-dot-pill is-${st.tone}`}>{st.label}</span>
+                    <span className={`badge badge-${st.tone === "neutral" ? "neutro" : st.tone}`}>{st.label}</span>
                   </button>
                 );
               })}
@@ -649,70 +562,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
             <button
               type="button"
-              className="bento-full-dark-btn"
+              className="btn btn-primary"
               onClick={() => navigate(adminPathFor("agenda"))}
             >
-              <CalendarClock size={15} strokeWidth={2} />
-              <span>Abrir Agenda Blindada</span>
+              <CalendarClock size={15} strokeWidth={2} aria-hidden="true" />
+              <span>Abrir Agenda</span>
             </button>
           </section>
 
-          {/* Card Especialista / Economia com Sinal Pix (Estilo Medix Doctor Card) */}
-          <section className="bento-card bento-doctor-card">
-            <div className="bento-doctor-top">
-              <img
-                src={ctx.professionals?.[0]?.avatarUrl || "/clinica/medico-1.webp"}
-                alt={clinic?.name || "Especialista"}
-                width={58}
-                height={58}
-                className="bento-doctor-photo"
-              />
-              <div className="bento-doctor-meta">
-                <span className="bento-delta is-lime">Blindagem Pix</span>
-                <h3 className="bento-doctor-name">{clinic?.name || "Clínica Ativa"}</h3>
-                <span className="bento-doctor-spec">{clinic?.specialty || "Clínica Médica"}</span>
-              </div>
-            </div>
-
-            <div className="bento-calc-box">
-              <div className="bento-calc-row">
-                <span>Faltas/mês sem sinal</span>
-                <div className="bento-stepper">
-                  <button
-                    type="button"
-                    aria-label="Diminuir faltas por mês"
-                    onClick={() => setNoShowsPerMonth((v) => Math.max(1, v - 1))}
-                  >
-                    <Minus size={12} />
-                  </button>
-                  <strong className="num">{noShowsPerMonth}</strong>
-                  <button
-                    type="button"
-                    aria-label="Aumentar faltas por mês"
-                    onClick={() => setNoShowsPerMonth((v) => Math.min(40, v + 1))}
-                  >
-                    <Plus size={12} />
-                  </button>
-                </div>
-              </div>
-
-              <div className="bento-calc-highlight">
-                <span>Economia estimada/ano</span>
-                <strong>+ {formatCurrencyReais(savedPerYear)}</strong>
-              </div>
-            </div>
-
-            <button
-              type="button"
-              className="bento-pill-btn is-full"
-              onClick={() => navigate(adminPathFor("site"))}
-            >
-              <span>Ajustar sinal Pix no site</span>
-              <ArrowUpRight size={14} />
-            </button>
-          </section>
-
-          {/* Funil Comercial Compacto */}
           <section className="bento-card">
             <div className="bento-card-head">
               <h2 className="bento-card-title">Funil comercial</h2>
@@ -721,8 +578,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 className="bento-link-btn"
                 onClick={() => navigate(adminPathFor("crm"))}
               >
-                <span>CRM</span>
-                <ArrowUpRight size={13} />
+                Abrir CRM
               </button>
             </div>
 

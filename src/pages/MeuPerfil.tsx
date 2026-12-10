@@ -1,16 +1,15 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Camera, CheckCircle2, Copy, KeyRound, Lock, LogOut, Moon, ShieldCheck, Sun } from "lucide-react";
+import { Camera, CircleCheck, Copy, KeyRound, Lock, LogOut, Moon, ShieldCheck, Sun } from "lucide-react";
 import { api, type MeuPerfil as Perfil } from "../lib/api";
 import { ClinicIcon, ClinicStat } from "../components/ClinicStat";
-import { fileToBase64 } from "../components/ExamesPanel";
+import { fileToBase64 } from "../lib/exames-utils";
 import { navigate } from "../lib/router";
 import type { ClinicIconName } from "../lib/clinic-icons";
-import "../styles/meu-perfil.css";
 
 const ACESSO: Record<string, { label: string; tone: "azul" | "menta" | "ambar" | "lilas" }> = {
   gestao: { label: "Gestão", tone: "lilas" },
   profissional: { label: "Consultório", tone: "azul" },
-  enfermagem: { label: "Enfermagem", tone: "ambar" },
+  enfermagem: { label: "Auxiliar (ASB/TSB)", tone: "ambar" },
   recepcao: { label: "Recepção", tone: "menta" },
 };
 
@@ -23,14 +22,14 @@ const ATALHOS: Record<string, Array<{ to: string; icon: ClinicIconName; tone: "a
     { to: "/admin/contratos", icon: "handshake", tone: "ambar", title: "Contratos e Pix", sub: "Pacotes e cobranças" },
   ],
   enfermagem: [
-    { to: "/admin/atendimentos", icon: "heartbeat", tone: "rosa", title: "Escuta inicial", sub: "Sinais e prioridade" },
+    { to: "/admin/atendimentos", icon: "userList", tone: "rosa", title: "Fila de hoje", sub: "Quem chegou e quem é o próximo" },
     { to: "/admin/agenda", icon: "calendarDots", tone: "lilas", title: "Agenda do dia", sub: "Quem vem agora" },
-    { to: "/admin/consulta", icon: "firstAid", tone: "agua", title: "Consulta SUS", sub: "CID e procedimentos" },
+    { to: "/admin/pacientes", icon: "tooth", tone: "agua", title: "Pacientes", sub: "Ficha e odontograma" },
   ],
   profissional: [
     { to: "/admin/atendimentos", icon: "stethoscope", tone: "azul", title: "Minha fila", sub: "Chamar o próximo" },
     { to: "/admin/agenda", icon: "calendarCheck", tone: "lilas", title: "Minha agenda", sub: "Dia, semana e mês" },
-    { to: "/admin/consulta", icon: "firstAid", tone: "agua", title: "Consulta SUS", sub: "CID e procedimentos" },
+    { to: "/admin/pacientes", icon: "tooth", tone: "agua", title: "Pacientes", sub: "Prontuário e odontograma" },
   ],
   gestao: [
     { to: "/admin/dashboard", icon: "chartUp", tone: "azul", title: "Painel", sub: "Caixa e indicadores" },
@@ -278,7 +277,6 @@ export const MeuPerfil: React.FC<{ theme: "light" | "dark"; onToggleTheme: () =>
           <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={(e) => void trocarFoto(e.target.files?.[0])} />
         </div>
         <div className="mp2-who">
-          <span className="mp2-eyebrow">Meu perfil</span>
           <h1>{name || "Seu nome"}</h1>
           <p>
             {p.professional?.specialty ? `${p.professional.specialty} · ` : ""}
@@ -310,7 +308,7 @@ export const MeuPerfil: React.FC<{ theme: "light" | "dark"; onToggleTheme: () =>
 
       {msg && (
         <p className={msg.ok ? "mp2-ok" : "mp2-err"} role="status">
-          {msg.ok && <CheckCircle2 size={15} />} {msg.text}
+          {msg.ok && <CircleCheck size={15} />} {msg.text}
         </p>
       )}
 
@@ -350,7 +348,7 @@ export const MeuPerfil: React.FC<{ theme: "light" | "dark"; onToggleTheme: () =>
                   <input className="input" value={prof.specialty} onChange={(e) => setProf({ ...prof, specialty: e.target.value })} maxLength={80} />
                 </label>
                 <label className="mp2-field">
-                  <span>Registro (CRM, COREN…)</span>
+                  <span>Registro no CRO</span>
                   <input className="input" value={prof.registry} onChange={(e) => setProf({ ...prof, registry: e.target.value })} maxLength={80} />
                 </label>
                 <label className="mp2-field">
@@ -482,7 +480,7 @@ export const MeuPerfil: React.FC<{ theme: "light" | "dark"; onToggleTheme: () =>
                   <strong style={{ fontSize: 13.5, display: "inline-flex", alignItems: "center", gap: 6 }}>
                     <KeyRound size={14} /> Autenticação em 2 fatores (2FA / TOTP)
                   </strong>
-                  <span style={{ fontSize: 11.5, fontWeight: 600, padding: "2px 8px", borderRadius: 999, background: mfaStatus?.enabled ? "rgba(16,185,129,0.14)" : "rgba(245,158,11,0.14)", color: mfaStatus?.enabled ? "#047857" : "#b45309" }}>
+                  <span style={{ fontSize: 12, fontWeight: 600, padding: "2px 8px", borderRadius: 4, background: mfaStatus?.enabled ? "rgba(16,185,129,0.14)" : "rgba(245,158,11,0.14)", color: mfaStatus?.enabled ? "#047857" : "#b45309" }}>
                     {mfaStatus?.enabled ? `Ativo · ${mfaStatus.recoveryCodesRemaining} códigos reserva` : "Desativado"}
                   </span>
                 </div>
@@ -626,7 +624,7 @@ export const MeuPerfil: React.FC<{ theme: "light" | "dark"; onToggleTheme: () =>
                         placeholder="-----BEGIN CERTIFICATE----- ..."
                         value={certPem}
                         onChange={(e) => setCertPem(e.target.value)}
-                        style={{ fontFamily: "monospace", fontSize: 11 }}
+                        style={{ fontFamily: "monospace", fontSize: 12 }}
                       />
                       <textarea
                         className="input"
@@ -634,7 +632,7 @@ export const MeuPerfil: React.FC<{ theme: "light" | "dark"; onToggleTheme: () =>
                         placeholder="-----BEGIN PRIVATE KEY----- ..."
                         value={keyPem}
                         onChange={(e) => setKeyPem(e.target.value)}
-                        style={{ fontFamily: "monospace", fontSize: 11 }}
+                        style={{ fontFamily: "monospace", fontSize: 12 }}
                       />
                       <input
                         className="input"
@@ -653,7 +651,7 @@ export const MeuPerfil: React.FC<{ theme: "light" | "dark"; onToggleTheme: () =>
                       </div>
                     </div>
                   )}
-                  <span style={{ fontSize: 11, color: "var(--text-muted)" }}>
+                  <span style={{ fontSize: 12, color: "var(--tinta-3)" }}>
                     Nuvem A3 (BirdID / VIDaaS): pronto para acoplar via credenciamento OAuth2/mTLS institucional.
                   </span>
                 </div>

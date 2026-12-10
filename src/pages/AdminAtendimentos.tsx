@@ -1,15 +1,16 @@
 import { FormaPagamento } from "../components/FormaPagamento";
 import { AssistenteIa } from "../components/AssistenteIa";
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useState } from "react";
+import { Tabs, TabsList, TabsTab } from "@ui-sdk/react/tabs";
+import { Dialog, DialogBackdrop, DialogContent, DialogTitle } from "@ui-sdk/react/dialog";
 import {
   BellRing,
   CalendarPlus,
-  CheckCircle2,
+  CircleCheck,
   Clock3,
   Copy,
-  FileCheck2,
+  FileCheckCorner,
   FlaskConical,
-  HeartPulse,
   LogIn,
   MessageSquareText,
   Play,
@@ -28,20 +29,20 @@ import {
   formatCurrency,
   type AdminContextResponse,
   type CaixaHoje,
-  type Escuta,
   type Exame,
   type FilaItem,
   type FilaResponse,
-  type Risk,
   type TarefaRecepcao,
 } from "../lib/api";
 import { navigate, useRoute } from "../lib/router";
 import { nomeDaForma } from "../lib/pagamento";
 import { SPACES, canSeeClinical, type Access } from "../lib/spaces";
 import { ClinicStat } from "../components/ClinicStat";
-import { PatientDrawer360 } from "../components/PatientDrawer360";
-import { RISK_LABEL, escutaPartes } from "../components/FolhaDeRosto";
-import { EXAME_STATUS_LABEL } from "../components/ExamesPanel";
+import { EXAME_STATUS_LABEL } from "../lib/exames-utils";
+
+const PatientDrawer360 = lazy(() =>
+  import("../components/PatientDrawer360").then((m) => ({ default: m.PatientDrawer360 })),
+);
 
 type Filtro = "clinica" | "agendados" | "atendidos" | "todos";
 
@@ -60,16 +61,9 @@ const TASK_ICON: Record<TarefaRecepcao["kind"], React.ComponentType<{ size?: num
   agendar_retorno: CalendarPlus,
   cobrar: Wallet,
   encaminhamento: MessageSquareText,
-  exame_entregar: FileCheck2,
+  exame_entregar: FileCheckCorner,
   exame_retorno: CalendarPlus,
 };
-
-const RISKS: Array<{ id: Exclude<Risk, "">; label: string; hint: string }> = [
-  { id: "vermelho", label: "Vermelho", hint: "Emergência: atender agora" },
-  { id: "amarelo", label: "Amarelo", hint: "Prioridade" },
-  { id: "verde", label: "Verde", hint: "Pouco urgente" },
-  { id: "azul", label: "Azul", hint: "Não urgente" },
-];
 
 function minutosDesde(iso: string | null, now: number) {
   if (!iso) return null;
@@ -97,12 +91,11 @@ export const AdminAtendimentos: React.FC<{
 }> = ({ context, space, accesses }) => {
   const isGestao = accesses.includes("gestao");
   const desk = space === "recepcao" || space === "gestao";
-  const nurse = space === "enfermagem" || (space === "gestao" && isGestao);
+  const auxiliar = space === "enfermagem" || (space === "gestao" && isGestao);
   const doctor = space === "profissional" || (space === "gestao" && accesses.includes("profissional"));
   const clinical = canSeeClinical(accesses) && space !== "recepcao";
   const canAct = {
     chegou: accesses.includes("recepcao") || isGestao,
-    escuta: accesses.includes("enfermagem") || accesses.includes("profissional") || isGestao,
     chamar: accesses.includes("enfermagem") || accesses.includes("profissional") || isGestao,
     atender: accesses.includes("profissional") || isGestao,
   };
@@ -117,7 +110,6 @@ export const AdminAtendimentos: React.FC<{
   const [mine, setMine] = useState(space === "profissional");
   const [now, setNow] = useState(() => Date.now());
   const [addOpen, setAddOpen] = useState(false);
-  const [escutaFor, setEscutaFor] = useState<FilaItem | null>(null);
   const [payFor, setPayFor] = useState<{ item: FilaItem | null; task: TarefaRecepcao | null; amountCents: number } | null>(null);
   const [caixa, setCaixa] = useState<CaixaHoje | null>(null);
   const [drawer, setDrawer] = useState<{ patientId: string; appointmentId?: string } | null>(null);
@@ -210,7 +202,6 @@ export const AdminAtendimentos: React.FC<{
   const examesRecepcao = exams.filter((e) => e.status === "avaliado");
   const examesAvaliar = exams.filter((e) => e.status === "chegou");
 
-  const escutaLigada = Boolean(fila?.settings.escutaInicial);
   const sp = SPACES[space];
 
   const atender = async (i: FilaItem) => {
@@ -243,17 +234,19 @@ export const AdminAtendimentos: React.FC<{
     }
     return (
       <div className="page at-page at-page-atend">
-        <PatientDrawer360
-          asPage
-          patientId={item.patient.id}
-          context={context}
-          onClose={voltar}
-          onChanged={() => void load()}
-          atendimento={{
-            appointmentId: item.id,
-            onFinished: () => setToast("Atendimento finalizado. A recepção já recebeu o desfecho."),
-          }}
-        />
+        <Suspense fallback={<div className="panel" style={{ minHeight: 420, padding: 24 }}>Abrindo prontuário…</div>}>
+          <PatientDrawer360
+            asPage
+            patientId={item.patient.id}
+            context={context}
+            onClose={voltar}
+            onChanged={() => void load()}
+            atendimento={{
+              appointmentId: item.id,
+              onFinished: () => setToast("Atendimento finalizado. A recepção já recebeu o desfecho."),
+            }}
+          />
+        </Suspense>
         <AssistenteIa appointmentId={item.id} />
         {toast && (
           <div className="at-toast" role="status">
@@ -268,49 +261,26 @@ export const AdminAtendimentos: React.FC<{
     <div className="page at-page">
       <div className="page-head">
         <div className="page-head-copy">
-          <span className={`page-eyebrow at-eyebrow c-${sp.color}`}>
-            <span className="px-space-dot" aria-hidden="true" />
-            {sp.label}
-          </span>
           <h1 className="page-title">{space === "profissional" ? "Minha fila" : "Atendimentos do dia"}</h1>
-          <p className="page-sub">
-            {fila ? hojeLongo(fila.date) : "…"}
-            {space === "recepcao" && " · quem chegou, quem espera e o que fazer depois da consulta."}
-            {space === "enfermagem" && " · escuta inicial e classificação de risco."}
-            {space === "profissional" && " · chame, atenda e finalize. A recepção cuida do resto."}
-            {space === "gestao" && " · a fila inteira, do jeito que cada equipe vê."}
-          </p>
+          <p className="page-sub">{fila ? hojeLongo(fila.date) : "Carregando fila do dia"}</p>
         </div>
         <div className="page-actions">
-          {isGestao && (
-            <label className="at-switch" title="Enfermagem faz a escuta inicial antes do profissional">
-              <input
-                type="checkbox"
-                checked={escutaLigada}
-                onChange={(e) => void act("cfg", () => api.fila.setConfig(e.target.checked), e.target.checked ? "Escuta inicial ligada." : "Escuta inicial desligada.")}
-              />
-              <span className="at-switch-track" aria-hidden="true" />
-              Escuta inicial
-            </label>
-          )}
           {accesses.includes("profissional") && space !== "recepcao" && (
-            <div className="seg-tabs at-mine" role="tablist" aria-label="De quem é a fila">
-              <button type="button" role="tab" aria-selected={mine} className={`seg-tab${mine ? " is-active" : ""}`} onClick={() => setMine(true)}>
-                Minha fila
-              </button>
-              <button type="button" role="tab" aria-selected={!mine} className={`seg-tab${!mine ? " is-active" : ""}`} onClick={() => setMine(false)}>
-                Todos
-              </button>
-            </div>
+            <Tabs value={mine ? "mine" : "all"} onValueChange={(v) => v && setMine(v === "mine")}>
+              <TabsList aria-label="De quem é a fila">
+                <TabsTab value="mine">Minha fila</TabsTab>
+                <TabsTab value="all">Todos</TabsTab>
+              </TabsList>
+            </Tabs>
           )}
           {(space === "gestao" || space === "recepcao") && (
             <a className="btn btn-secondary" href={`/tv/${context.clinic.slug}`} target="_blank" rel="noopener noreferrer">
-              <Tv size={16} /> TV
+              <Tv size={16} aria-hidden="true" /> TV
             </a>
           )}
           {desk && canAct.chegou && (
             <button type="button" className="btn btn-primary" onClick={() => setAddOpen(true)}>
-              <UserPlus size={16} /> Adicionar à fila
+              <UserPlus size={16} aria-hidden="true" /> Adicionar à fila
             </button>
           )}
         </div>
@@ -348,8 +318,8 @@ export const AdminAtendimentos: React.FC<{
           value={counts.atendidos}
           total={counts.todos || undefined}
           sub={counts.naoAguardou ? `${counts.naoAguardou} não aguardou` : "nenhuma desistência"}
-          ring={counts.todos ? counts.atendidos / counts.todos : 0}
-          ringLabel={counts.todos ? `${Math.round((counts.atendidos / counts.todos) * 100)}%` : "0%"}
+          bar={counts.todos ? counts.atendidos / counts.todos : 0}
+          barLabel={counts.todos ? `${Math.round((counts.atendidos / counts.todos) * 100)}%` : "0%"}
           active={filtro === "atendidos"}
           onClick={() => setFiltro("atendidos")}
         />
@@ -363,11 +333,11 @@ export const AdminAtendimentos: React.FC<{
           />
         ) : space === "enfermagem" ? (
           <ClinicStat
-            icon="heartbeat"
+            icon="tooth"
             tone="rosa"
-            label="Aguardando escuta"
-            value={items.filter((i) => i.status === "waiting" && !i.escutaFeita).length}
-            sub={escutaLigada ? "antes de ir para o consultório" : "escuta inicial desligada pela gestão"}
+            label="Em atendimento"
+            value={items.filter((i) => i.status === "in_progress").length}
+            sub="pacientes nas cadeiras agora"
           />
         ) : (
           <ClinicStat icon="flask" tone="agua" label="Exames para avaliar" value={examesAvaliar.length} sub="resultados que já chegaram" />
@@ -377,25 +347,30 @@ export const AdminAtendimentos: React.FC<{
       <div className={`at-grid${desk || doctor ? "" : " is-single"}`}>
         <section className="panel at-fila" aria-label="Fila">
           <div className="at-fila-head">
-            <div className="seg-tabs" role="tablist" aria-label="Filtrar fila">
-              {(
-                [
-                  ["clinica", "Na clínica", counts.clinica],
-                  ["agendados", "Agendados", counts.agendados],
-                  ["atendidos", "Atendidos", counts.atendidos + counts.naoAguardou],
-                  ["todos", "Todos", counts.todos],
-                ] as Array<[Filtro, string, number]>
-              ).map(([k, label, n]) => (
-                <button key={k} type="button" role="tab" aria-selected={filtro === k} className={`seg-tab${filtro === k ? " is-active" : ""}`} onClick={() => setFiltro(k)}>
-                  {label} <span className="at-count">{n}</span>
-                </button>
-              ))}
-            </div>
-            {escutaLigada && <span className="at-flag">Escuta inicial ligada</span>}
+            <Tabs value={filtro} onValueChange={(v) => v && setFiltro(v as Filtro)}>
+              <TabsList aria-label="Filtrar fila">
+                {(
+                  [
+                    ["clinica", "Na clínica", counts.clinica],
+                    ["agendados", "Agendados", counts.agendados],
+                    ["atendidos", "Atendidos", counts.atendidos + counts.naoAguardou],
+                    ["todos", "Todos", counts.todos],
+                  ] as Array<[Filtro, string, number]>
+                ).map(([k, label, n]) => (
+                  <TabsTab key={k} value={k}>
+                    {label} <span className="at-count">{n}</span>
+                  </TabsTab>
+                ))}
+              </TabsList>
+            </Tabs>
           </div>
 
           {!fila ? (
-            <div className="at-empty">Carregando a fila…</div>
+            <div style={{ padding: "12px 16px", display: "grid", gap: 10 }} aria-busy="true">
+              <div className="sk sk-row" />
+              <div className="sk sk-row" />
+              <div className="sk sk-row" />
+            </div>
           ) : visiveis.length === 0 ? (
             <div className="at-empty">
               <Clock3 size={22} />
@@ -413,14 +388,12 @@ export const AdminAtendimentos: React.FC<{
               {visiveis.map((i) => {
                 const waitMin = i.status === "waiting" || i.status === "called" ? minutosDesde(i.arrivedAt, now) : null;
                 const late = waitMin !== null && waitMin >= 30;
-                const vitals = clinical && i.escuta ? escutaPartes(i.escuta).slice(0, 4) : [];
                 const cobrar = cobrarPor.get(i.id);
                 // Quanto falta o paciente pagar por esta consulta (preço menos sinal e o que já entrou).
                 const falta = i.priceCents != null ? Math.max(0, i.priceCents - (i.paidCents || 0)) : 0;
                 const pago = (i.paidCents || 0) > 0 && falta === 0;
-                const needsEscuta = escutaLigada && !i.escutaFeita && i.status === "waiting";
                 return (
-                  <li key={i.id} className={`at-row st-${i.status}${i.risk ? ` r-${i.risk}` : ""}`}>
+                  <li key={i.id} className={`at-row st-${i.status}`}>
                     <div className="at-time">
                       <strong className="mono">{i.channel === "demanda" ? "—" : i.time}</strong>
                       <span>{i.channel === "demanda" ? "sem hora" : "agendado"}</span>
@@ -437,20 +410,12 @@ export const AdminAtendimentos: React.FC<{
                         <span>
                           {i.service} · {i.professional.name}
                         </span>
-                        {i.risk && <span className={`at-risk-tag r-${i.risk}`}>{RISK_LABEL[i.risk]}</span>}
-                        {i.escutaFeita && !clinical && <span className="at-tag">escuta feita</span>}
-                        {needsEscuta && <span className="at-tag is-warn">aguarda escuta</span>}
                         {desk && pago && <span className="at-tag is-pago">pago ✓</span>}
                         {clinical && i.allergies && !/^(nenhum|nega)/i.test(i.allergies) && <span className="at-tag is-hot">alergia: {i.allergies}</span>}
                       </div>
-                      {vitals.length > 0 && (
+                      {clinical && i.chiefComplaint && (
                         <div className="at-vitals">
-                          {vitals.map(([k, v]) => (
-                            <span key={k}>
-                              {k} <strong>{v}</strong>
-                            </span>
-                          ))}
-                          {i.escuta?.queixa && <em>“{i.escuta.queixa}”</em>}
+                          <em>“{i.chiefComplaint}”</em>
                         </div>
                       )}
                     </div>
@@ -478,12 +443,7 @@ export const AdminAtendimentos: React.FC<{
                           <LogIn size={14} /> Chegou
                         </button>
                       )}
-                      {nurse && canAct.escuta && LIVE.has(i.status) && i.status !== "in_progress" && (escutaLigada || space === "enfermagem") && (
-                        <button type="button" className={`btn btn-sm ${needsEscuta && space === "enfermagem" ? "btn-primary" : "btn-secondary"}`} onClick={() => setEscutaFor(i)} title={i.escutaFeita ? "Rever escuta inicial" : "Fazer escuta inicial"}>
-                          <HeartPulse size={14} /> Escuta{i.escutaFeita ? " ✓" : ""}
-                        </button>
-                      )}
-                      {(doctor || nurse) && canAct.chamar && (i.status === "waiting" || i.status === "called") && (
+                      {(doctor || auxiliar) && canAct.chamar && (i.status === "waiting" || i.status === "called") && (
                         <button type="button" className="btn btn-secondary btn-sm" disabled={busy === i.id} onClick={() => void act(i.id, () => api.fila.chamar(i.id), `Chamado na TV: ${i.patient?.name || ""}`)}>
                           <BellRing size={14} /> {i.status === "called" ? "Rechamar" : "Chamar"}
                         </button>
@@ -518,6 +478,26 @@ export const AdminAtendimentos: React.FC<{
 
         {(desk || doctor) && (
           <aside className="at-side">
+            {desk && !caixa && (
+              <section className="panel at-caixa" aria-label="Caixa de hoje" aria-busy="true">
+                <header className="at-side-head">
+                  <h2>
+                    <Wallet size={16} /> Caixa de hoje
+                  </h2>
+                  <strong className="at-caixa-total mono">—</strong>
+                </header>
+                <div className="at-caixa-formas">
+                  {(["dinheiro", "pix", "cartao_debito", "cartao_credito"] as const).map((m) => (
+                    <div key={m}>
+                      <span>{m === "cartao_debito" ? "Débito" : m === "cartao_credito" ? "Crédito" : nomeDaForma(m)}</span>
+                      <strong className="mono">—</strong>
+                    </div>
+                  ))}
+                </div>
+                <p className="at-side-empty">Carregando recebimentos…</p>
+                <p className="at-hint">Dinheiro é o que tem que estar na gaveta no fim do dia.</p>
+              </section>
+            )}
             {desk && caixa && (
               <section className="panel at-caixa" aria-label="Caixa de hoje">
                 <header className="at-side-head">
@@ -545,7 +525,7 @@ export const AdminAtendimentos: React.FC<{
                           {x.paciente.replace(/^Consulta · /, "")}
                           <em>{x.sinal ? "sinal no site" : nomeDaForma(x.method)}</em>
                         </span>
-                        <strong className="mono">{formatCurrency(x.amountCents)}</strong>
+                        <strong className="mono">+{formatCurrency(x.amountCents)}</strong>
                       </li>
                     ))}
                   </ul>
@@ -562,7 +542,7 @@ export const AdminAtendimentos: React.FC<{
                 </header>
                 {tarefasAbertas.length === 0 ? (
                   <p className="at-side-empty">
-                    <CheckCircle2 size={18} /> Tudo em dia. O que o profissional pedir no fim da consulta aparece aqui.
+                    <CircleCheck size={18} /> Tudo em dia. O que o profissional pedir no fim da consulta aparece aqui.
                   </p>
                 ) : (
                   <ul className="at-task-list">
@@ -599,7 +579,7 @@ export const AdminAtendimentos: React.FC<{
                               disabled={busy === t.id}
                               onClick={() => void act(t.id, () => api.fila.concluirTarefa(t.id), "Tarefa concluída.")}
                             >
-                              <CheckCircle2 size={16} />
+                              <CircleCheck size={16} />
                             </button>
                           </div>
                         </li>
@@ -661,18 +641,6 @@ export const AdminAtendimentos: React.FC<{
         />
       )}
 
-      {escutaFor && (
-        <EscutaModal
-          item={escutaFor}
-          onClose={() => setEscutaFor(null)}
-          onDone={() => {
-            setEscutaFor(null);
-            setToast("Escuta inicial registrada.");
-            void load();
-          }}
-        />
-      )}
-
       {payFor && (
         <PagamentoModal
           item={payFor.item}
@@ -688,13 +656,15 @@ export const AdminAtendimentos: React.FC<{
       )}
 
       {drawer && (
-        <PatientDrawer360
-          patientId={drawer.patientId}
-          context={context}
-          onClose={() => setDrawer(null)}
-          onChanged={() => void load()}
-          atendimento={drawer.appointmentId ? { appointmentId: drawer.appointmentId, onFinished: () => setToast("Atendimento finalizado. A recepção já recebeu o desfecho.") } : null}
-        />
+        <Suspense fallback={null}>
+          <PatientDrawer360
+            patientId={drawer.patientId}
+            context={context}
+            onClose={() => setDrawer(null)}
+            onChanged={() => void load()}
+            atendimento={drawer.appointmentId ? { appointmentId: drawer.appointmentId, onFinished: () => setToast("Atendimento finalizado. A recepção já recebeu o desfecho.") } : null}
+          />
+        </Suspense>
       )}
     </div>
   );
@@ -702,29 +672,23 @@ export const AdminAtendimentos: React.FC<{
 
 /* ------------------------------------------------------------------ Modais */
 
-const Sheet: React.FC<{ title: string; sub?: string; onClose: () => void; children: React.ReactNode; wide?: boolean }> = ({ title, sub, onClose, children, wide }) => {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
-  return (
-    <div className="at-modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className={`at-modal${wide ? " is-wide" : ""}`} role="dialog" aria-modal="true" aria-label={title}>
-        <header className="at-modal-head">
-          <div>
-            <h2>{title}</h2>
-            {sub && <p>{sub}</p>}
-          </div>
-          <button type="button" className="pulso-icon-btn" onClick={onClose} aria-label="Fechar">
-            <X size={18} />
-          </button>
-        </header>
-        {children}
-      </div>
-    </div>
-  );
-};
+const Sheet: React.FC<{ title: string; sub?: string; onClose: () => void; children: React.ReactNode; wide?: boolean }> = ({ title, sub, onClose, children, wide }) => (
+  <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
+    <DialogBackdrop className="at-modal-backdrop" />
+    <DialogContent className={`at-modal${wide ? " is-wide" : ""}`} aria-label={title}>
+      <header className="at-modal-head">
+        <div>
+          <DialogTitle>{title}</DialogTitle>
+          {sub && <p>{sub}</p>}
+        </div>
+        <button type="button" className="pulso-icon-btn" onClick={onClose} aria-label="Fechar">
+          <X size={18} />
+        </button>
+      </header>
+      {children}
+    </DialogContent>
+  </Dialog>
+);
 
 const AddFilaModal: React.FC<{ context: AdminContextResponse; onClose: () => void; onDone: (name: string) => void }> = ({ context, onClose, onDone }) => {
   const [q, setQ] = useState("");
@@ -855,99 +819,6 @@ const AddFilaModal: React.FC<{ context: AdminContextResponse; onClose: () => voi
           </button>
           <button type="submit" className="btn btn-primary" disabled={busy || (!picked && q.trim().length < 2)}>
             <UserPlus size={16} /> {busy ? "Adicionando…" : "Colocar na fila"}
-          </button>
-        </footer>
-      </form>
-    </Sheet>
-  );
-};
-
-const VITAL_FIELDS: Array<{ k: keyof Escuta; label: string; unit: string; ph: string; mode?: "text" }> = [
-  { k: "pa", label: "Pressão", unit: "mmHg", ph: "120/80", mode: "text" },
-  { k: "fc", label: "Freq. cardíaca", unit: "bpm", ph: "78" },
-  { k: "sat", label: "Saturação", unit: "%", ph: "98" },
-  { k: "temp", label: "Temperatura", unit: "°C", ph: "36,5" },
-  { k: "fr", label: "Freq. respiratória", unit: "irpm", ph: "16" },
-  { k: "glicemia", label: "Glicemia", unit: "mg/dL", ph: "95" },
-  { k: "peso", label: "Peso", unit: "kg", ph: "70" },
-  { k: "altura", label: "Altura", unit: "cm", ph: "170" },
-];
-
-const EscutaModal: React.FC<{ item: FilaItem; onClose: () => void; onDone: () => void }> = ({ item, onClose, onDone }) => {
-  const prev = item.escuta || {};
-  const [v, setV] = useState<Record<string, string>>(() => {
-    const o: Record<string, string> = {};
-    for (const f of VITAL_FIELDS) o[f.k] = prev[f.k] !== undefined && prev[f.k] !== null ? String(prev[f.k]).replace(".", ",") : "";
-    o.queixa = prev.queixa || item.chiefComplaint || "";
-    o.obs = prev.obs || "";
-    return o;
-  });
-  const [risk, setRisk] = useState<Risk>(item.risk || "");
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState("");
-
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!risk) {
-      setErr("Classifique o risco para a fila ordenar quem entra primeiro.");
-      return;
-    }
-    setBusy(true);
-    try {
-      await api.fila.escuta(item.id, { ...(v as unknown as Escuta), risk });
-      onDone();
-    } catch (e2) {
-      setErr(e2 instanceof Error ? e2.message : "Não deu para salvar.");
-      setBusy(false);
-    }
-  };
-
-  return (
-    <Sheet title={`Escuta inicial · ${item.patient?.name || ""}`} sub={`${item.service} com ${item.professional.name}`} onClose={onClose} wide>
-      <form className="at-modal-body" onSubmit={submit}>
-        {item.allergies && !/^(nenhum|nega)/i.test(item.allergies) && <div className="p360-allergy-banner">Alergia: {item.allergies}</div>}
-        <label className="field-label" htmlFor="es-q">
-          Motivo / queixa
-        </label>
-        <textarea id="es-q" className="textarea" rows={2} value={v.queixa} onChange={(e) => setV({ ...v, queixa: e.target.value })} />
-        <div className="at-vital-grid">
-          {VITAL_FIELDS.map((f) => (
-            <label key={f.k} className="at-vital-field">
-              <span>{f.label}</span>
-              <div>
-                <input
-                  className="input mono"
-                  inputMode={f.mode === "text" ? "text" : "decimal"}
-                  placeholder={f.ph}
-                  value={v[f.k]}
-                  onChange={(e) => setV({ ...v, [f.k]: e.target.value })}
-                />
-                <em>{f.unit}</em>
-              </div>
-            </label>
-          ))}
-        </div>
-        <span className="field-label">Classificação de risco</span>
-        <div className="at-risk-pick" role="radiogroup" aria-label="Classificação de risco">
-          {RISKS.map((r) => (
-            <button key={r.id} type="button" role="radio" aria-checked={risk === r.id} className={`at-risk-opt r-${r.id}${risk === r.id ? " is-on" : ""}`} onClick={() => setRisk(r.id)}>
-              <span className="at-risk-sw" aria-hidden="true" />
-              <strong>{r.label}</strong>
-              <span>{r.hint}</span>
-            </button>
-          ))}
-        </div>
-        <label className="field-label" htmlFor="es-o">
-          Observações
-        </label>
-        <input id="es-o" className="input" value={v.obs} onChange={(e) => setV({ ...v, obs: e.target.value })} />
-        {err && <div className="p360-feedback-err">{err}</div>}
-        <footer className="at-modal-foot">
-          <button type="button" className="btn btn-ghost" onClick={onClose}>
-            Cancelar
-          </button>
-          <button type="submit" className="btn btn-primary" disabled={busy}>
-            <HeartPulse size={16} /> {busy ? "Salvando…" : "Salvar escuta"}
           </button>
         </footer>
       </form>

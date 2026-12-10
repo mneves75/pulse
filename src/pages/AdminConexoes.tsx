@@ -1,9 +1,9 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
-  AlertTriangle,
-  CheckCircle2,
+  TriangleExclamationPoint,
+  CircleCheck,
   Copy,
-  Loader2,
+  LoaderCircle,
   LogOut,
   MessageCircle,
   QrCode,
@@ -13,8 +13,9 @@ import {
   ChevronDown,
   Bot,
   Headset,
+  KeyRound,
   UsersRound,
-  Trash2,
+  Trash,
   Wifi,
   WifiOff,
 } from "lucide-react";
@@ -30,8 +31,7 @@ import { navigate } from "../lib/router";
 import { AiAssistantPanel } from "../components/AiAssistantPanel";
 import { AcessosPanel } from "../components/AcessosPanel";
 import { TeamPanel } from "../components/TeamPanel";
-import "../styles/whatsapp.css";
-import "../styles/configuracoes.css";
+import { IntegracoesPanel } from "../components/IntegracoesPanel";
 
 const PROVIDER_ORDER: WaProviderId[] = ["baileys", "meta", "evolution", "zapi", "uazapi", "waha"];
 
@@ -51,7 +51,7 @@ const STATUS_LABEL: Record<WaStatus["status"], string> = {
   disconnected: "Desconectado",
 };
 
-type BlocoId = "acessos" | "whatsapp" | "equipe" | "ia";
+type BlocoId = "acessos" | "whatsapp" | "equipe" | "ia" | "integracoes";
 
 /** Bloco de configuração: vem fechado; abre ao clicar ou quando o link aponta para ele (#whatsapp, #equipe…). */
 const Bloco: React.FC<{
@@ -84,7 +84,7 @@ const Bloco: React.FC<{
   </details>
 );
 
-const BLOCOS: BlocoId[] = ["acessos", "whatsapp", "equipe", "ia"];
+const BLOCOS: BlocoId[] = ["acessos", "whatsapp", "equipe", "ia", "integracoes"];
 const fromHash = (): BlocoId | null => {
   const h = window.location.hash.replace("#", "") as BlocoId;
   return BLOCOS.includes(h) ? h : null;
@@ -226,7 +226,6 @@ export const AdminConexoes: React.FC<{ context: AdminContextResponse }> = ({ con
     <div className="wa-page">
       <div className="page-head">
         <div className="page-head-copy">
-          <span className="page-eyebrow">Gestão</span>
           <h1 className="page-title">Configurações</h1>
           <p className="page-sub">Tudo o que o dono e a gestão ajustam nesta clínica. Abra só o que for mexer.</p>
         </div>
@@ -266,9 +265,9 @@ export const AdminConexoes: React.FC<{ context: AdminContextResponse }> = ({ con
         title="WhatsApp da clínica"
         desc="Conectar o número: QR Code, API oficial da Meta ou gateway."
         status={
-          status ? (
-            <span className={`cfg-pill ${connected ? "ok" : "off"}`}>{STATUS_LABEL[status.status]}</span>
-          ) : undefined
+          <span className={`cfg-pill ${status ? (connected ? "ok" : "off") : ""}`}>
+            {status ? STATUS_LABEL[status.status] : "Verificando"}
+          </span>
         }
         open={aberto.has("whatsapp")}
         onToggle={toggle}
@@ -313,7 +312,7 @@ export const AdminConexoes: React.FC<{ context: AdminContextResponse }> = ({ con
             >
               <span className="wa-provider-top">
                 <strong>{p.label}</strong>
-                {config?.activeProvider === id && <CheckCircle2 size={16} aria-label="Em uso" />}
+                {config?.activeProvider === id && <CircleCheck size={16} aria-label="Em uso" />}
               </span>
               <span className="wa-provider-desc">{PROVIDER_HINT[id]}</span>
               <span className={`wa-provider-tag ${p.official ? "ok" : "warn"}`}>
@@ -327,7 +326,7 @@ export const AdminConexoes: React.FC<{ context: AdminContextResponse }> = ({ con
       {info && selected === "baileys" && (
         <div className="panel wa-config">
           <div className="wa-risk">
-            <AlertTriangle size={18} />
+            <TriangleExclamationPoint size={18} />
             <p>
               O QR imita o WhatsApp Web e não tem aval da Meta. Use num número da clínica, para conversa normal com
               pacientes. Disparo em massa pode bloquear o número.
@@ -345,7 +344,7 @@ export const AdminConexoes: React.FC<{ context: AdminContextResponse }> = ({ con
             </div>
           ) : status?.provider === "baileys" && status.status === "connecting" ? (
             <p className="wa-wait">
-              <Loader2 size={16} className="wa-spin" /> Gerando QR…
+              <LoaderCircle size={16} className="wa-spin" /> Gerando QR…
             </p>
           ) : null}
 
@@ -362,7 +361,7 @@ export const AdminConexoes: React.FC<{ context: AdminContextResponse }> = ({ con
             )}
             {(status?.hasSavedSession || connected) && (
               <button type="button" className="btn btn-danger" disabled={busy} onClick={() => void handleDisconnect(true)}>
-                <Trash2 size={16} /> Sair do aparelho e apagar sessão
+                <Trash size={16} /> Sair do aparelho e apagar sessão
               </button>
             )}
           </div>
@@ -447,6 +446,17 @@ export const AdminConexoes: React.FC<{ context: AdminContextResponse }> = ({ con
         onToggle={toggle}
       >
         <AiAssistantPanel clinicId={context.clinic?.id} onNotice={flash} />
+      </Bloco>
+
+      <Bloco
+        id="integracoes"
+        icon={<KeyRound size={18} />}
+        title="API e webhooks"
+        desc="Chaves da API v1 e avisos automáticos para n8n ou outro sistema."
+        open={aberto.has("integracoes")}
+        onToggle={toggle}
+      >
+        <IntegracoesPanel clinicId={context.clinic?.id} onNotice={flash} />
       </Bloco>
       </div>
     </div>

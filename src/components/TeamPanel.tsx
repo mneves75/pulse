@@ -1,10 +1,9 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { Loader2, Plus, Save, Trash2, UserPlus, Users } from "lucide-react";
+import { LoaderCircle, Plus, Save, Trash, UserPlus, Users } from "lucide-react";
 import { api, ApiError, type WaTeam, type WaTeamSettings } from "../lib/api";
 import { SectorManager } from "./SectorManager";
 import { AgentManager } from "./AgentManager";
 import { SPACES, type Access } from "../lib/spaces";
-import "../styles/setores.css";
 
 const ROLE_LABEL: Record<string, string> = { owner: "Dono", admin: "Gestão", atendente: "Recepção" };
 
@@ -57,7 +56,7 @@ export const TeamPanel: React.FC<{ clinicId?: string; onNotice: (tone: "ok" | "e
     return (
       <div className="panel">
         <p className="wa-wait">
-          <Loader2 size={16} className="wa-spin" /> Carregando…
+          <LoaderCircle size={16} className="wa-spin" /> Carregando…
         </p>
       </div>
     );
@@ -120,7 +119,7 @@ export const TeamPanel: React.FC<{ clinicId?: string; onNotice: (tone: "ok" | "e
                     }
                   }}
                 >
-                  <Trash2 size={15} />
+                  <Trash size={15} />
                 </button>
               )}
             </li>

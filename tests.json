@@ -1,0 +1,49 @@
+{
+  "version": "2.0.0",
+  "updatedAt": "2026-12-10T20:05:00Z",
+  "checks": {
+    "spec": {
+      "command": "npm run spec",
+      "status": "pass",
+      "models": ["Agenda", "Pagamento", "Contratos"],
+      "brokenExitCode": 12
+    },
+    "unit": {
+      "command": "npm test",
+      "status": "pass",
+      "passed": 81,
+      "failed": 0,
+      "note": "node:test paralelo + segurança + estados + concorrência + fast-check (após poda cccc e regressões)"
+    },
+    "typecheck": {
+      "command": "npm run typecheck",
+      "status": "pass"
+    },
+    "build": {
+      "command": "npm run build",
+      "status": "pass",
+      "precompressedAssets": 50
+    },
+    "e2e": {
+      "command": "npm run test:e2e",
+      "status": "pass",
+      "passed": 31,
+      "failed": 0
+    },
+    "perf": {
+      "command": "node scripts/perf/measure.mjs --runs 3",
+      "mobileTotalKB": 2840,
+      "mobileSumSettledMs": 35455,
+      "mobileMaxCls": 0.0009,
+      "desktopTotalKB": 2867,
+      "desktopSumSettledMs": 35599,
+      "desktopMaxCls": 0.0003,
+      "errors": 0
+    },
+    "impeccable": {
+      "command": "impeccable detect",
+      "status": "pass",
+      "findings": 0
+    }
+  }
+}

@@ -5,22 +5,17 @@ export type AdminSection =
   | "agenda"
   | "crm"
   | "radar"
-  | "sus"
   | "financeiro"
   | "site"
-  | "agencia"
   | "pacientes"
   | "conversas"
   | "configuracoes"
-  | "pedagio"
   | "ia"
   | "atendimentos"
   | "servicos"
   | "relatorios"
   | "contratos"
-  | "consulta"
-  | "perfil"
-  | "bpa";
+  | "perfil";
 
 export type AppRoute =
   | { kind: "landing"; slug: string | null }
@@ -38,18 +33,10 @@ const ADMIN_SECTIONS: Record<string, AdminSection> = {
   crm: "crm",
   radar: "radar",
   recuperacao: "radar",
-  sus: "sus",
-  datasus: "sus",
-  bpa: "bpa",
-  "bpa-automatico": "bpa",
-  "faturamento-sus": "bpa",
-  producao: "bpa",
   financeiro: "financeiro",
   pix: "financeiro",
   site: "site",
   estudio: "site",
-  agencia: "agencia",
-  webhooks: "agencia",
   pacientes: "pacientes",
   clientes: "pacientes",
   conversas: "conversas",
@@ -59,7 +46,8 @@ const ADMIN_SECTIONS: Record<string, AdminSection> = {
   configuracoes: "configuracoes",
   config: "configuracoes",
   ajustes: "configuracoes",
-  pedagio: "pedagio",
+  webhooks: "configuracoes",
+  integracoes: "configuracoes",
   ia: "ia",
   "ia-da-clinica": "ia",
   agentes: "ia",
@@ -73,9 +61,6 @@ const ADMIN_SECTIONS: Record<string, AdminSection> = {
   contratos: "contratos",
   contrato: "contratos",
   convenios: "contratos",
-  consulta: "consulta",
-  "consulta-sus": "consulta",
-  cid: "consulta",
   perfil: "perfil",
   "meu-perfil": "perfil",
 };

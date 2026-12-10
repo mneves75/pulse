@@ -1,8 +1,9 @@
-import { completarServicosSus } from "./datasus.mjs";
 import { createMidiaRouter, createMidiaStatic, ensureMidiaSchema } from "./midia.mjs";
 import { createGestaoRouter } from "./routes-gestao.mjs";
 import fs from "node:fs";
 import path from "node:path";
+import zlib from "node:zlib";
+import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
 import cors from "cors";
 import express from "express";
@@ -12,7 +13,6 @@ import { backfillClinicMembers, getDb, openDatabase } from "./db.mjs";
 import { createAdminRouter } from "./routes-admin.mjs";
 import { createGrowthAdminRouter, createPublicApiV1Router } from "./routes-growth.mjs";
 import { createPublicRouter } from "./routes-public.mjs";
-import { createSusAdminRouter } from "./routes-sus.mjs";
 import { createWhatsAppAdminRouter, createWhatsAppWebhookRouter } from "./routes-whatsapp.mjs";
 import { createWhatsAppService } from "./whatsapp.mjs";
 import { createAiService } from "./ai.mjs";
@@ -36,17 +36,133 @@ const PUBLIC_DIR = path.join(PROJECT_ROOT, "public");
 const CLINICA_ASSETS_DIR = path.join(PUBLIC_DIR, "clinica");
 const DIST_DIR = path.join(PROJECT_ROOT, "dist");
 
+const brotliAsync = promisify(zlib.brotliCompress);
+const gzipAsync = promisify(zlib.gzip);
+const COMPRESSIBLE_CONTENT_TYPE = /^(?:text\/|application\/(?:json|javascript|xml|wasm)|image\/svg\+xml)/i;
+const MIME_BY_EXT = {
+  ".js": "application/javascript; charset=utf-8",
+  ".mjs": "application/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".html": "text/html; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".json": "application/json; charset=utf-8",
+  ".txt": "text/plain; charset=utf-8",
+  ".xml": "application/xml; charset=utf-8",
+  ".wasm": "application/wasm",
+  ".glb": "model/gltf-binary",
+};
+
+export function negotiateEncoding(req) {
+  const accept = String(req.headers["accept-encoding"] || "").toLowerCase();
+  if (!accept) return null;
+  const prefs = { br: null, gzip: null };
+  for (const part of accept.split(",")) {
+    const [rawName, ...params] = part.trim().split(";").map((s) => s.trim());
+    if (rawName !== "br" && rawName !== "gzip") continue;
+    let q = 1;
+    for (const p of params) {
+      const m = p.match(/^q=(\d+(?:\.\d+)?)$/);
+      if (m) q = Number(m[1]);
+    }
+    if (Number.isFinite(q)) prefs[rawName] = Math.max(0, Math.min(1, q));
+  }
+  const candidates = ["br", "gzip"]
+    .map((enc, idx) => ({ enc, q: prefs[enc], order: idx }))
+    .filter((c) => c.q !== null && c.q > 0)
+    .sort((a, b) => (b.q !== a.q ? b.q - a.q : a.order - b.order));
+  return candidates[0]?.enc || null;
+}
+
+function appendVary(res, value) {
+  const cur = String(res.getHeader("Vary") || "");
+  if (!cur) {
+    res.setHeader("Vary", value);
+  } else if (!cur.toLowerCase().split(",").map((s) => s.trim()).includes(value.toLowerCase())) {
+    res.setHeader("Vary", `${cur}, ${value}`);
+  }
+}
+
+function createResponseCompressionMiddleware() {
+  return (req, res, next) => {
+    const encoding = negotiateEncoding(req);
+    if (!encoding || req.method === "HEAD") return next();
+    const origSend = res.send.bind(res);
+    res.send = function compressedSend(body) {
+      if (res.headersSent || res.statusCode === 204 || res.statusCode === 304 || res.getHeader("Content-Encoding")) {
+        return origSend(body);
+      }
+      const buf = Buffer.isBuffer(body) ? body : typeof body === "string" ? Buffer.from(body) : null;
+      if (!buf || buf.length < 512) return origSend(body);
+      const ct = String(res.getHeader("Content-Type") || "");
+      if (!COMPRESSIBLE_CONTENT_TYPE.test(ct)) return origSend(body);
+      const compress = encoding === "br"
+        ? brotliAsync(buf, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 4 } })
+        : gzipAsync(buf, { level: 6 });
+      compress
+        .then((out) => {
+          if (res.headersSent) return;
+          appendVary(res, "Accept-Encoding");
+          if (out.length < buf.length) {
+            res.setHeader("Content-Encoding", encoding);
+            res.removeHeader("Content-Length");
+            origSend(out);
+          } else {
+            origSend(buf);
+          }
+        })
+        .catch(() => {
+          if (!res.headersSent) origSend(body);
+        });
+      return res;
+    };
+    return next();
+  };
+}
+
+function createPrecompressedStatic(rootDir) {
+  return (req, res, next) => {
+    if (req.method !== "GET" && req.method !== "HEAD") return next();
+    const encoding = negotiateEncoding(req);
+    if (!encoding) return next();
+    let relPath;
+    try {
+      relPath = decodeURIComponent(req.path);
+    } catch {
+      return next();
+    }
+    if (!relPath || relPath === "/" || relPath === "/index.html" || relPath.includes("\0")) return next();
+    const ext = path.extname(relPath).toLowerCase();
+    const contentType = MIME_BY_EXT[ext];
+    if (!contentType) return next();
+    const resolved = path.resolve(rootDir, `.${relPath}`);
+    if (!resolved.startsWith(rootDir + path.sep)) return next();
+    const extSuffix = encoding === "br" ? "br" : "gz";
+    const compressedPath = `${resolved}.${extSuffix}`;
+    if (!fs.existsSync(compressedPath)) return next();
+    appendVary(res, "Accept-Encoding");
+    const relCompressed = `${relPath.replace(/^\/+/, "")}.${extSuffix}`;
+    const isHashedAsset = relPath.startsWith("/assets/");
+    return res.sendFile(relCompressed, {
+      root: rootDir,
+      headers: {
+        "Content-Type": contentType,
+        "Content-Encoding": encoding,
+        "Cache-Control": isHashedAsset ? "public, max-age=31536000, immutable" : "public, max-age=3600",
+      },
+    });
+  };
+}
+
 export function createApp({
   db: providedDb = null,
   dbPath = process.env.PULSO_DB_PATH,
-  susDbPath = process.env.PULSO_SUS_DB_PATH,
-  datasusDir = process.env.PULSO_DATASUS_DIR,
   autoSeed = true,
   rateLimiter = createRateLimiter(),
   silent = false,
   whatsappDir = undefined,
   examesDir = process.env.PULSO_EXAMES_DIR || path.join(PROJECT_ROOT, "data", "exames"),
   midiaDir = process.env.PULSO_MIDIA_DIR || path.join(PROJECT_ROOT, "data", "midia"),
+  distDir = DIST_DIR,
 } = {}) {
   const db = providedDb || (dbPath ? openDatabase(dbPath) : getDb());
   if (autoSeed) {
@@ -66,6 +182,7 @@ export function createApp({
   app.set("trust proxy", getTrustProxySetting());
 
   app.use(securityHeaders);
+  app.use(createResponseCompressionMiddleware());
 
   const extraOrigins = buildAllowedOrigins();
   app.use(
@@ -120,11 +237,6 @@ export function createApp({
   app.use("/api/admin", createGrowthAdminRouter(db));
   app.use("/api/admin", createGestaoRouter(db));
   app.use("/api/admin/midia", createMidiaRouter(db, { midiaDir }));
-  app.use("/api/admin/sus", createSusAdminRouter(db, { susDbPath, packagesDir: datasusDir }));
-  // Base SUS indexada antes de serviço/classificação: completa uma vez, sem travar a subida.
-  setTimeout(() => {
-    try { completarServicosSus({ susDbPath, packagesDir: datasusDir, log: silent ? {} : console }); } catch (err) { if (!silent) console.warn("[pulso] Serviço/classificação SUS:", err.message); }
-  }, 1500).unref?.();
   app.use("/api/v1", createPublicApiV1Router(db));
 
   // 404 explicito para qualquer rota /api nao encontrada
@@ -148,19 +260,26 @@ export function createApp({
   const faviconPath = path.join(PUBLIC_DIR, "favicon.svg");
   if (fs.existsSync(faviconPath)) {
     app.get("/favicon.svg", (_req, res) => {
-      res.type("image/svg+xml").sendFile(faviconPath);
+      res.type("image/svg+xml").sendFile("favicon.svg", { root: PUBLIC_DIR });
     });
   }
 
   // Build estatico do frontend (/dist) + SPA fallback
-  if (fs.existsSync(DIST_DIR)) {
+  if (fs.existsSync(distDir)) {
+    app.use(createPrecompressedStatic(distDir));
+    const distAssetsDir = path.join(distDir, "assets") + path.sep;
     app.use(
-      express.static(DIST_DIR, {
+      express.static(distDir, {
         maxAge: "1h",
         index: false,
+        setHeaders(res, filePath) {
+          if (filePath.startsWith(distAssetsDir)) {
+            res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+          }
+        },
       }),
     );
-    const indexHtml = path.join(DIST_DIR, "index.html");
+    const indexHtml = path.join(distDir, "index.html");
     if (fs.existsSync(indexHtml)) {
       // Página pública da clínica: o título e a prévia do link já saem com o nome da clínica
       // (não "Pulso"). O painel (/admin) continua com o nome do sistema.
@@ -173,12 +292,25 @@ export function createApp({
       };
       const esc = (t) => String(t || "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
       app.get(/^\/(?!api\/).*/, (req, res) => {
+        // Barras duplicadas, /api* fora do roteador, dotfiles e caminhos com extensão são 404, nunca index.html.
+        if (req.path.startsWith("//") || /^\/+api(?:\/|;|$)/i.test(req.path) || /(^|\/)\./.test(req.path) || path.posix.extname(req.path) !== "") {
+          return res.status(404).type("text/plain").send("Nao encontrado.");
+        }
+        res.set("Cache-Control", "no-cache");
         const m = req.path.match(/^\/(?:c\/([^/]+)\/?)?$/);
-        if (!m) return res.sendFile(indexHtml);
-        const clinic = m[1]
-          ? db.prepare("SELECT name, city, state, tagline, specialty, logo_url FROM clinics WHERE slug = ?").get(decodeURIComponent(m[1]))
+        if (!m) return res.type("html").send(lerHtml());
+        let slug = "";
+        if (m[1]) {
+          try {
+            slug = decodeURIComponent(m[1]);
+          } catch {
+            return res.status(400).type("text/plain").send("Caminho invalido.");
+          }
+        }
+        const clinic = slug
+          ? db.prepare("SELECT name, city, state, tagline, specialty, logo_url FROM clinics WHERE slug = ?").get(slug)
           : db.prepare("SELECT name, city, state, tagline, specialty, logo_url FROM clinics ORDER BY is_demo DESC, created_at ASC LIMIT 1").get();
-        if (!clinic) return res.sendFile(indexHtml);
+        if (!clinic) return res.type("html").send(lerHtml());
         const lugar = [clinic.city, clinic.state].filter(Boolean).join("/");
         const titulo = esc(lugar ? `${clinic.name} · ${lugar}` : clinic.name);
         const desc = esc(clinic.tagline || clinic.specialty || `Agende sua consulta na ${clinic.name}.`);
@@ -186,7 +318,6 @@ export function createApp({
           .replace(/<title>[^<]*<\/title>/, `<title>${titulo}</title>\n    <meta property="og:title" content="${titulo}" />\n    <meta property="og:description" content="${desc}" />`)
           .replace(/<meta name="description" content="[^"]*" \/>/, `<meta name="description" content="${desc}" />`)
           .replace(/<link rel="icon"[^>]*\/>/, (tag) => (/^\/midia\/[\w-]+\/img_[\w-]+\.(png|jpg|webp)$/.test(clinic.logo_url || "") ? `<link rel="icon" href="${esc(clinic.logo_url)}" />` : tag));
-        res.set("Cache-Control", "no-cache");
         return res.type("html").send(html);
       });
     }
@@ -198,7 +329,7 @@ export function createApp({
 <body style="font-family:system-ui,sans-serif;max-width:600px;margin:48px auto;padding:0 20px;color:#111318;">
   <h1>Pulso · Servidor ativo</h1>
   <p>A API esta rodando na porta 4320. Compile a interface com <code>npm run build</code> ou rode <code>npm run dev</code>.</p>
-  <p><a href="/api/health">/api/health</a> · <a href="/api/public/clinic/dra-helena-vilar">/api/public/clinic/dra-helena-vilar</a></p>
+  <p><a href="/api/health">/api/health</a></p>
 </body>
 </html>`);
     });
@@ -212,7 +343,7 @@ export function createApp({
         code: "INVALID_JSON",
       });
     }
-    if (err?.message === "DUPLICATE_PATIENT_CPF" || err?.message === "DUPLICATE_PATIENT_CNS") {
+    if (err?.message === "DUPLICATE_PATIENT_CPF") {
       return res.status(409).json({
         error: "Já existe um cadastro com este documento na clínica.",
         code: "DUPLICATE_PATIENT_IDENTIFIER",

@@ -1,5 +1,5 @@
 import React, { Suspense, lazy, useMemo, useState } from "react";
-import { ChevronDown, ChevronRight, FilePlus2, RotateCcw, Smile, Sparkles, Trash2, X } from "lucide-react";
+import { ChevronDown, ChevronRight, FilePlusCorner, RotateCcw, FaceSlightlySmiling, Sparkles, Trash, X } from "lucide-react";
 import {
   TOOTH_FACE_LABEL,
   TOOTH_STATUS_META,
@@ -8,7 +8,6 @@ import {
   type ToothFace,
   type ToothStatus,
 } from "../../lib/especialidades";
-import "../../styles/especialidades.css";
 
 const Mouth3D = lazy(() => import("./Mouth3D").then((m) => ({ default: m.Mouth3D })));
 
@@ -183,7 +182,7 @@ export const OdontogramaPanel: React.FC<{
       <div className="esp-card-head">
         <div>
           <h4 className="esp-card-title">
-            <Smile size={16} /> Odontograma & Arcada 3D
+            <FaceSlightlySmiling size={16} /> Odontograma & Arcada 3D
           </h4>
           <span className="esp-card-sub">
             Clique em qualquer dente 3D para editar (clique fora para desmarcar).
@@ -218,7 +217,7 @@ export const OdontogramaPanel: React.FC<{
           )}
           {markedList.length > 0 && onCreateProposalFromTeeth && (
             <button type="button" className="btn btn-secondary btn-sm" onClick={handleSendToProposal}>
-              <FilePlus2 size={13} /> Orçamento ({markedList.length})
+              <FilePlusCorner size={13} /> Orçamento ({markedList.length})
             </button>
           )}
         </div>
@@ -266,7 +265,7 @@ export const OdontogramaPanel: React.FC<{
                   className="btn btn-secondary btn-sm"
                   onClick={() => updateTooth(selectedTooth, { status: "higido", faces: [], procedure: "", priceReais: "", note: "" })}
                 >
-                  <Trash2 size={12} /> Limpar dente
+                  <Trash size={12} /> Limpar dente
                 </button>
               )}
               <button type="button" className="btn btn-secondary btn-sm" onClick={() => setSelectedTooth("")} title="Fechar seleção">

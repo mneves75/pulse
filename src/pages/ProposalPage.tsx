@@ -1,14 +1,13 @@
 import React, { useCallback, useEffect, useState } from "react";
 import {
-  AlertCircle,
+  CircleExclamationPoint,
   ArrowLeft,
-  ArrowRight,
   Calendar,
   Check,
-  CheckCircle2,
+  CircleCheck,
   Copy,
   ExternalLink,
-  Loader2,
+  LoaderCircle,
   MapPin,
   MessageCircle,
   QrCode,
@@ -200,7 +199,7 @@ export const ProposalPage: React.FC<ProposalPageProps> = ({ token }) => {
       <div className="cl cl-pt" data-palette="azul">
         <div className="cl-pt-wrap cl-pt-wrap--narrow">
           <div className="cl-pt-sheet cl-pt-empty">
-            <Loader2 size={28} className="cl-spin" aria-hidden="true" />
+            <LoaderCircle size={28} className="cl-spin" aria-hidden="true" />
             <h1 className="cl-pt-sec-title">Carregando seu plano de tratamento...</h1>
             <p className="cl-pt-sub">Montando etapas clínicas, condições e garantia.</p>
           </div>
@@ -214,12 +213,11 @@ export const ProposalPage: React.FC<ProposalPageProps> = ({ token }) => {
       <div className="cl cl-pt" data-palette="azul">
         <div className="cl-pt-wrap cl-pt-wrap--narrow">
           <div className="cl-pt-sheet cl-pt-empty">
-            <AlertCircle size={32} aria-hidden="true" />
+            <CircleExclamationPoint size={32} aria-hidden="true" />
             <h1 className="cl-pt-sec-title">Proposta indisponível</h1>
             <p className="cl-pt-sub">{error || "Não encontramos esta proposta."}</p>
             <button type="button" className="cl-cta" onClick={() => navigate("/")}>
               <span>Conhecer a clínica</span>
-              <ArrowRight size={18} />
             </button>
           </div>
         </div>
@@ -272,9 +270,11 @@ export const ProposalPage: React.FC<ProposalPageProps> = ({ token }) => {
       <main className="cl-pt-wrap">
         <section className="cl-pt-hero">
           <div className="cl-pt-hero-text">
-            <p className="cl-pt-eyebrow">Plano preparado para {patient.name}</p>
             <h1 className="cl-pt-title">{proposal.title}</h1>
-            {proposal.summary && <p className="cl-pt-sub">{proposal.summary}</p>}
+            <p className="cl-pt-sub">
+              Plano preparado para {patient.name}
+              {proposal.summary ? ` · ${proposal.summary}` : ""}
+            </p>
           </div>
 
           <span
@@ -282,7 +282,7 @@ export const ProposalPage: React.FC<ProposalPageProps> = ({ token }) => {
               isAccepted ? "cl-pt-status--ok" : "cl-pt-status--info"
             }`}
           >
-            {isAccepted ? <CheckCircle2 size={16} /> : <Calendar size={16} />}
+            {isAccepted ? <CircleCheck size={16} /> : <Calendar size={16} />}
             <span>
               {isAccepted
                 ? "Plano aceito"
@@ -296,9 +296,9 @@ export const ProposalPage: React.FC<ProposalPageProps> = ({ token }) => {
         {feedback && (
           <div role="status" className={`cl-pt-banner cl-pt-banner--${feedback.tone}`}>
             {feedback.tone === "ok" ? (
-              <CheckCircle2 size={18} style={{ flex: "none", marginTop: 2 }} />
+              <CircleCheck size={18} style={{ flex: "none", marginTop: 2 }} />
             ) : (
-              <AlertCircle size={18} style={{ flex: "none", marginTop: 2 }} />
+              <CircleExclamationPoint size={18} style={{ flex: "none", marginTop: 2 }} />
             )}
             <span>{feedback.text}</span>
           </div>
@@ -310,7 +310,6 @@ export const ProposalPage: React.FC<ProposalPageProps> = ({ token }) => {
             <section className="cl-pt-sheet" aria-label="Etapas e entregáveis do plano">
               <div className="cl-pt-sec-head">
                 <div>
-                  <p className="cl-pt-eyebrow">O que está incluído</p>
                   <h2 className="cl-pt-sec-title">Cronograma e entregáveis do tratamento</h2>
                 </div>
                 <span className="cl-pt-sec-num">{proposal.items.length} itens</span>
@@ -374,11 +373,8 @@ export const ProposalPage: React.FC<ProposalPageProps> = ({ token }) => {
                   <ShieldCheck size={24} />
                 </span>
                 <div>
-                  <p className="cl-pt-eyebrow" style={{ color: "var(--ok)" }}>
-                    Respaldo clínico garantido
-                  </p>
                   <h2 className="cl-pt-sec-title" style={{ fontSize: "var(--fs-md)", marginTop: 2 }}>
-                    Compromisso de acompanhamento
+                    Respaldo clínico e compromisso de acompanhamento
                   </h2>
                   <p className="cl-pt-sub" style={{ marginTop: 6, color: "var(--cl-tinta)" }}>
                     {proposal.guaranteeText}
@@ -388,7 +384,6 @@ export const ProposalPage: React.FC<ProposalPageProps> = ({ token }) => {
             )}
 
             <section className="cl-pt-sheet" aria-label="Responsável técnico">
-              <p className="cl-pt-eyebrow">Responsável pelo seu plano</p>
               {professional && (
                 <div className="cl-pt-doc-row">
                   {professional.avatarUrl ? (
@@ -428,10 +423,7 @@ export const ProposalPage: React.FC<ProposalPageProps> = ({ token }) => {
           <aside className="cl-pt-col cl-pt-sticky">
             <section className="cl-pt-sheet cl-pt-sheet--dark" aria-label="Resumo do investimento">
               <div className="cl-pt-price-box">
-                <span
-                  className="cl-pt-eyebrow"
-                  style={{ color: "var(--cl-escuro-tinta)" }}
-                >
+                <span style={{ fontSize: "var(--fs-xs)", color: "var(--cl-escuro-tinta)", fontWeight: 600 }}>
                   Investimento do plano
                 </span>
                 {hasDiscount && (
@@ -474,9 +466,9 @@ export const ProposalPage: React.FC<ProposalPageProps> = ({ token }) => {
                   onClick={() => void handleAcceptProposal()}
                 >
                   {acceptBusy ? (
-                    <Loader2 size={19} className="cl-spin" />
+                    <LoaderCircle size={19} className="cl-spin" />
                   ) : (
-                    <CheckCircle2 size={19} />
+                    <CircleCheck size={19} />
                   )}
                   <span>
                     {proposal.depositCents > 0
@@ -498,7 +490,7 @@ export const ProposalPage: React.FC<ProposalPageProps> = ({ token }) => {
                     fontWeight: 700,
                   }}
                 >
-                  <CheckCircle2 size={18} style={{ flex: "none" }} />
+                  <CircleCheck size={18} style={{ flex: "none" }} />
                   <span>
                     Plano aceito
                     {proposal.acceptedAt
@@ -532,9 +524,6 @@ export const ProposalPage: React.FC<ProposalPageProps> = ({ token }) => {
                   }}
                 >
                   <div>
-                    <p className="cl-pt-eyebrow">
-                      {proposal.depositCents > 0 ? "Entrada via Pix" : "Pagamento via Pix"}
-                    </p>
                     <h2 className="cl-pt-sec-title mono">{formatCurrency(pixDueCents)}</h2>
                   </div>
                   <span className="cl-pt-status cl-pt-status--ok">
@@ -585,7 +574,6 @@ export const ProposalPage: React.FC<ProposalPageProps> = ({ token }) => {
             {/* Dúvida rápida conectada ao CRM */}
             <section className="cl-pt-sheet" aria-label="Tirar dúvida sobre a proposta">
               <div>
-                <p className="cl-pt-eyebrow">Atendimento direto</p>
                 <h2 className="cl-pt-sec-title" style={{ fontSize: "var(--fs-md)" }}>
                   Ficou alguma dúvida sobre o plano?
                 </h2>
@@ -646,7 +634,7 @@ export const ProposalPage: React.FC<ProposalPageProps> = ({ token }) => {
                       disabled={questionBusy}
                     >
                       {questionBusy ? (
-                        <Loader2 size={17} className="cl-spin" />
+                        <LoaderCircle size={17} className="cl-spin" />
                       ) : (
                         <Send size={17} />
                       )}

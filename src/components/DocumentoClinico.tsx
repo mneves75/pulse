@@ -1,10 +1,7 @@
 import React, { useMemo, useState } from "react";
 import { Download, Printer, ShieldCheck, X } from "lucide-react";
-import html2pdf from "html2pdf.js";
 import { api } from "../lib/api";
-import { bodyMarkSummary, type BodyMark } from "./BodyMap";
-import { SPECIALTIES, summarizeSpecialtyLines, type SpecialtyData, type SpecialtyKey } from "../lib/especialidades";
-import "../styles/documento-clinico.css";
+import { summarizeOdontoLines, type OdontoData } from "../lib/especialidades";
 
 export type DocKind = "receita" | "atestado" | "guia" | "relatorio";
 
@@ -46,12 +43,8 @@ export interface DocNote {
   plan?: string;
   cidCode?: string;
   cidLabel?: string;
-  sigtapCode?: string;
-  sigtapLabel?: string;
   prescription?: DocPrescriptionItem[];
-  bodyMarks?: BodyMark[];
-  specialtyKey?: SpecialtyKey;
-  specialtyData?: SpecialtyData;
+  specialtyData?: OdontoData;
 }
 
 export interface DocClinic {
@@ -63,7 +56,6 @@ export interface DocClinic {
   state?: string;
   phone?: string;
   email?: string;
-  cnes?: string;
   cnpj?: string;
 }
 
@@ -199,6 +191,7 @@ export const DocumentoClinico: React.FC<{
     setPdfGenerating(true);
     setPdfError("");
     try {
+      const { default: html2pdf } = await import("html2pdf.js");
       const blob = await html2pdf().set({
         margin: [8, 8, 8, 8],
         image: { type: "png" },
@@ -268,7 +261,6 @@ export const DocumentoClinico: React.FC<{
   const isNotificationAB = kind === "receita" && (rxModel === "notificacao_a" || rxModel === "notificacao_b");
 
   const rx = note.prescription || [];
-  const marcas = (note.bodyMarks || []).map(bodyMarkSummary).join("; ");
   const assinatura = [note.professionalRole, note.professionalRegistry].filter(Boolean).join(" · ");
   const local = clinic?.city ? `${clinic.city}${clinic.state ? `/${clinic.state}` : ""}, ${dataLonga(new Date())}.` : `${dataLonga(new Date())}.`;
 
@@ -359,7 +351,7 @@ export const DocumentoClinico: React.FC<{
             <>
               <label>
                 <span className="dc-label">Encaminhar para</span>
-                <input className="input" value={destino} onChange={(e) => setDestino(e.target.value)} placeholder="Ex.: Ortopedia, fisioterapia, ressonância" />
+                <input className="input" value={destino} onChange={(e) => setDestino(e.target.value)} placeholder="Ex.: Ortodontia, cirurgia bucomaxilofacial, tomografia" />
               </label>
               <span className="dc-label">Prioridade</span>
               <div className="dc-seg">
@@ -448,13 +440,7 @@ export const DocumentoClinico: React.FC<{
                   )}
                   {clinic?.phone && <span>{clinic.phone}</span>}
                   {clinic?.email && <span>{clinic.email}</span>}
-                  {(clinic?.cnes || clinic?.cnpj) && (
-                    <span>
-                      {clinic?.cnes ? `CNES: ${clinic.cnes}` : ""}
-                      {clinic?.cnes && clinic?.cnpj ? " · " : ""}
-                      {clinic?.cnpj ? `CNPJ: ${clinic.cnpj}` : ""}
-                    </span>
-                  )}
+                  {clinic?.cnpj && <span>CNPJ: {clinic.cnpj}</span>}
                 </div>
               </header>
 
@@ -596,28 +582,20 @@ export const DocumentoClinico: React.FC<{
                         <p className="dc-pre">{resumo}</p>
                       </section>
                     )}
-                    {(cid || note.sigtapCode) && (
+                    {cid && (
                       <section>
                         <h2>Códigos</h2>
-                        {cid && <p>CID-10: {cid}</p>}
-                        {note.sigtapCode && (
-                          <p>
-                            Procedimento SIGTAP: {note.sigtapCode}
-                            {note.sigtapLabel ? ` · ${note.sigtapLabel}` : ""}
-                          </p>
-                        )}
+                        <p>CID-10: {cid}</p>
                       </section>
                     )}
                   </>
                 )}
 
                 {kind === "relatorio" && (() => {
-                  const espKey = note.specialtyKey || "geral";
-                  const espLines = summarizeSpecialtyLines(espKey, note.specialtyData);
-                  const espMeta = SPECIALTIES[espKey];
+                  const espLines = summarizeOdontoLines(note.specialtyData);
                   return espLines.length > 0 ? (
                     <section>
-                      <h2>Avaliação especializada — {espMeta.label}</h2>
+                      <h2>Odontograma</h2>
                       <ul>
                         {espLines.map((line, i) => (
                           <li key={i}>{line}</li>
@@ -631,7 +609,7 @@ export const DocumentoClinico: React.FC<{
                     {(
                       [
                         ["Queixa e história", note.subjective],
-                        ["Exame físico", note.objective],
+                        ["Exame clínico", note.objective],
                         ["Avaliação", note.assessment],
                         ["Conduta", note.plan],
                       ] as Array<[string, string | undefined]>
@@ -643,22 +621,10 @@ export const DocumentoClinico: React.FC<{
                           <p className="dc-pre">{v}</p>
                         </section>
                       ))}
-                    {(cid || note.sigtapCode) && (
+                    {cid && (
                       <section>
-                        <h2>Diagnóstico e procedimento</h2>
-                        {cid && <p>CID-10: {cid}</p>}
-                        {note.sigtapCode && (
-                          <p>
-                            SIGTAP: {note.sigtapCode}
-                            {note.sigtapLabel ? ` · ${note.sigtapLabel}` : ""}
-                          </p>
-                        )}
-                      </section>
-                    )}
-                    {marcas && (
-                      <section>
-                        <h2>Regiões do corpo</h2>
-                        <p>{marcas}</p>
+                        <h2>Diagnóstico</h2>
+                        <p>CID-10: {cid}</p>
                       </section>
                     )}
                     {rx.length > 0 && (

@@ -1,20 +1,19 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
-  ArrowRight,
   Calendar,
   CalendarCheck,
   CalendarPlus,
   Check,
-  CheckCircle2,
+  CircleCheck,
   ChevronLeft,
   ChevronRight,
   ClipboardList,
   Clock,
   Copy,
   ExternalLink,
-  Link2,
-  Loader2,
+  LinkHorizontal,
+  LoaderCircle,
   MapPin,
   MessageCircle,
   QrCode,
@@ -263,7 +262,10 @@ export const BookingDrawer: React.FC<BookingDrawerProps> = ({
     } else {
       setStep(1);
     }
-  }, [open, initialServiceId, initialProfessionalId, services, professionals]);
+    // Só reinicia ao abrir ou trocar o atalho. Depender de services/professionals apagava a
+    // reserva recém-feita: a página recarrega a clínica depois de agendar e o Pix sumia.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, initialServiceId, initialProfessionalId]);
 
   // Travamento de scroll no body + tecla Escape
   useEffect(() => {
@@ -571,9 +573,6 @@ export const BookingDrawer: React.FC<BookingDrawerProps> = ({
         {/* CABECALHO */}
         <div className="cl-drawer-head">
           <div className="cl-booking-head-info">
-            <span className="cl-booking-kicker">
-              {bookedResult ? "Reserva registrada na agenda" : clinic.name}
-            </span>
             <h2 id="cl-booking-title">
               {bookedResult
                 ? "Horário reservado"
@@ -684,7 +683,7 @@ export const BookingDrawer: React.FC<BookingDrawerProps> = ({
                             : "Sem sinal antecipado"}
                         </span>
                         <span className="cl-bk-card-go" aria-hidden="true">
-                          Selecionar <ArrowRight size={14} strokeWidth={2} />
+                          Selecionar
                         </span>
                       </div>
                     </button>
@@ -741,7 +740,6 @@ export const BookingDrawer: React.FC<BookingDrawerProps> = ({
                     </div>
                     <p>Mostra todos os horários livres da clínica para encaixe imediato.</p>
                   </div>
-                  <ArrowRight size={18} strokeWidth={2} className="cl-bk-chevron" aria-hidden="true" />
                 </button>
 
                 {professionals.map((prof, idx) => {
@@ -773,7 +771,6 @@ export const BookingDrawer: React.FC<BookingDrawerProps> = ({
                           </span>
                         )}
                       </div>
-                      <ArrowRight size={18} strokeWidth={2} className="cl-bk-chevron" aria-hidden="true" />
                     </button>
                   );
                 })}
@@ -841,7 +838,7 @@ export const BookingDrawer: React.FC<BookingDrawerProps> = ({
 
               {slotsLoading && (
                 <div className="cl-bk-loading" role="status" aria-live="polite">
-                  <Loader2 size={20} className="cl-spin" aria-hidden="true" />
+                  <LoaderCircle size={20} className="cl-spin" aria-hidden="true" />
                   <span>Consultando horários livres reais na agenda...</span>
                 </div>
               )}
@@ -1126,7 +1123,7 @@ export const BookingDrawer: React.FC<BookingDrawerProps> = ({
             <div className="cl-bk-section cl-bk-success">
               <div className="cl-bk-success-hero">
                 <span className="cl-bk-success-badge" aria-hidden="true">
-                  <CheckCircle2 size={24} strokeWidth={2.2} />
+                  <CircleCheck size={24} strokeWidth={2.2} />
                 </span>
                 <div>
                   <strong>
@@ -1177,7 +1174,7 @@ export const BookingDrawer: React.FC<BookingDrawerProps> = ({
                 <div className="cl-bk-pix-box">
                   <div className="cl-bk-pix-head">
                     <div>
-                      <span className="cl-bk-pix-kicker">
+                      <span className="cl-bk-pix-title">
                         <QrCode size={14} strokeWidth={2} aria-hidden="true" />
                         Sinal Pix Anti-Falta
                       </span>
@@ -1298,7 +1295,7 @@ export const BookingDrawer: React.FC<BookingDrawerProps> = ({
                       {confirmLinkCopied ? (
                         <Check size={16} strokeWidth={2.4} />
                       ) : (
-                        <Link2 size={16} strokeWidth={2} />
+                        <LinkHorizontal size={16} strokeWidth={2} />
                       )}
                     </button>
                   </div>
@@ -1346,7 +1343,6 @@ export const BookingDrawer: React.FC<BookingDrawerProps> = ({
               {selectedService && (
                 <button type="button" className="cl-cta" onClick={() => setStep(2)}>
                   <span>Continuar com {selectedService.name}</span>
-                  <ArrowRight size={17} strokeWidth={2} aria-hidden="true" />
                 </button>
               )}
               <p className="cl-drawer-hint">
@@ -1361,7 +1357,6 @@ export const BookingDrawer: React.FC<BookingDrawerProps> = ({
               </button>
               <button type="button" className="cl-cta" onClick={() => setStep(3)}>
                 <span>Ver horários livres</span>
-                <ArrowRight size={17} strokeWidth={2} aria-hidden="true" />
               </button>
             </div>
           ) : step === 3 ? (
@@ -1381,7 +1376,6 @@ export const BookingDrawer: React.FC<BookingDrawerProps> = ({
                     ? `Continuar · ${selectedSlot.time}`
                     : "Escolha um horário"}
                 </span>
-                <ArrowRight size={17} strokeWidth={2} aria-hidden="true" />
               </button>
             </div>
           ) : (
@@ -1408,7 +1402,7 @@ export const BookingDrawer: React.FC<BookingDrawerProps> = ({
               >
                 {submitting ? (
                   <>
-                    <Loader2 size={17} className="cl-spin" aria-hidden="true" />
+                    <LoaderCircle size={17} className="cl-spin" aria-hidden="true" />
                     <span>Reservando horário...</span>
                   </>
                 ) : (

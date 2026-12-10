@@ -1,42 +1,25 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { CheckCircle2, FileUp, FlaskConical, Inbox, MessageSquareText, Paperclip, Plus, Send } from "lucide-react";
+import { CircleCheck, FileUp, FlaskConical, Inbox, MessageSquareText, Paperclip, Plus, Send } from "lucide-react";
 import { api, type Exame } from "../lib/api";
 import type { Access } from "../lib/spaces";
-
-export const EXAME_STATUS_LABEL: Record<Exame["status"], string> = {
-  pedido: "Pedido",
-  chegou: "Chegou · aguardando avaliação",
-  avaliado: "Avaliado",
-  entregue: "Entregue",
-};
+import { EXAME_STATUS_LABEL, fileToBase64 } from "../lib/exames-utils";
 
 export const EXAMES_COMUNS = [
+  "Radiografia panorâmica",
+  "Radiografia periapical",
+  "Radiografia interproximal (bite-wing)",
+  "Telerradiografia lateral",
+  "Documentação ortodôntica",
+  "Tomografia cone beam",
+  "Escaneamento intraoral",
   "Hemograma completo",
+  "Coagulograma",
   "Glicemia de jejum",
-  "Hemoglobina glicada",
-  "Colesterol total e frações",
-  "Triglicerídeos",
-  "Creatinina",
-  "TSH e T4 livre",
-  "Urina tipo 1",
-  "Vitamina D",
-  "Ferritina",
-  "Eletrocardiograma",
-  "Raio-X de tórax",
 ];
 
 function fmt(iso: string | null) {
   if (!iso) return "";
   return new Date(iso).toLocaleDateString("pt-BR", { day: "2-digit", month: "short" });
-}
-
-export function fileToBase64(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const r = new FileReader();
-    r.onload = () => resolve(String(r.result).split(",")[1] || "");
-    r.onerror = () => reject(new Error("Não deu para ler o arquivo."));
-    r.readAsDataURL(file);
-  });
 }
 
 /**
@@ -292,7 +275,7 @@ export const ExamesPanel: React.FC<{
                   )}
                   {canDesk && e.status === "avaliado" && (
                     <button type="button" className="btn btn-primary btn-sm" disabled={busy === e.id} onClick={() => void run(e.id, () => api.fila.exameEntregue(e.id))}>
-                      <CheckCircle2 size={14} /> Entregue
+                      <CircleCheck size={14} /> Entregue
                     </button>
                   )}
                 </div>

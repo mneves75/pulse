@@ -9,11 +9,18 @@ Thumbs.db
 # Anotações internas (fora do repositório público)
 decisions.md
 ESCOPO.md
-docs/
-DESIGN.md
 PRODUCT-HORMOZI.md
 SPRINT-LOG.md
 ROADMAP.json
 *.exe
 # Utilitário local de prints (enche o banco com dados de 3 meses)
 scripts/popular-3-meses.mjs
+
+# Ferramentas locais
+.scratch/
+.claude/
+docs/handoffs/
+decision.tsv
+test-results/
+playwright-report/
+.e2e-data/

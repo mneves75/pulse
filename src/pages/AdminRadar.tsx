@@ -1,15 +1,14 @@
 import { Paginacao, usePaginacao } from "../components/Paginacao";
 import React, { useCallback, useEffect, useState } from "react";
-import { ClinicIcon, type ClinicTone } from "../components/ClinicStat";
-import type { ClinicIconName } from "../lib/clinic-icons";
+import { Tabs, TabsList, TabsTab } from "@ui-sdk/react/tabs";
 import {
   Check,
-  CheckCircle2,
+  CircleCheck,
   Copy,
   MessageCircle,
   RefreshCw,
   Send,
-  XCircle,
+  CircleX,
 } from "lucide-react";
 import { api, ApiError, formatCurrency, formatDateBr, type AdminContextResponse } from "../lib/api";
 import { navigate } from "../lib/router";
@@ -200,7 +199,6 @@ export const AdminRadar: React.FC<{
     <div className="radar-page">
       <div className="page-head">
         <div>
-          <span className="page-eyebrow">Radar de recuperação · Dinheiro na mesa</span>
           <h1 className="page-title">Radar de recuperação</h1>
           <p className="page-sub">
             Três filas ordenadas pelo maior retorno imediato: sinal pendente antes da falta, orçamentos parados e retornos vencidos.
@@ -224,37 +222,27 @@ export const AdminRadar: React.FC<{
         </div>
       )}
 
-      {waOnline === false && (
-        <div className="radar-notice radar-notice-warn" role="status">
-          <span>O WhatsApp da clínica não está conectado: a mensagem fica na conversa como não enviada até você conectar.</span>
-          <button type="button" className="btn btn-ghost btn-sm" onClick={() => navigate("/admin/configuracoes#whatsapp")}>
-            Conectar
-          </button>
-        </div>
-      )}
-
       <div className="radar-impact-grid">
         <div className="panel" style={{ padding: 20 }}>
-          <div className="page-eyebrow">Dinheiro em risco agora</div>
-          <div className="radar-big-num">{formatCurrency(summary?.totalAtRiskCents || 0)}</div>
+          <h2 className="panel-title">Dinheiro em risco agora</h2>
+          <div className="radar-big-num num">{formatCurrency(summary?.totalAtRiskCents || 0)}</div>
           <div className="cpill-list">
             {(
               [
-                ["calendarX", "ambar", "Faltas a evitar", summary?.antiNoshowCents || 0],
-                ["clipboard", "lilas", "Orçamentos parados", summary?.stalledProposalsCents || 0],
-                ["repeat", "agua", "Retornos atrasados", summary?.overdueReturnsCents || 0],
-              ] as Array<[ClinicIconName, ClinicTone, string, number]>
-            ).map(([ic, tone, lbl, cents]) => {
+                ["Faltas a evitar", summary?.antiNoshowCents || 0],
+                ["Orçamentos parados", summary?.stalledProposalsCents || 0],
+                ["Retornos atrasados", summary?.overdueReturnsCents || 0],
+              ] as Array<[string, number]>
+            ).map(([lbl, cents]) => {
               const tot = summary?.totalAtRiskCents || 0;
               const share = tot > 0 ? Math.round((cents / tot) * 100) : 0;
               return (
-                <div key={lbl} className={`cpill t-${tone}`}>
-                  <ClinicIcon name={ic} tone={tone} size={38} />
+                <div key={lbl} className="cpill">
                   <span className="cpill-main">
                     <span className="cpill-label">{lbl}</span>
-                    <strong className="cpill-val">{formatCurrency(cents)}</strong>
+                    <strong className="cpill-val num">{formatCurrency(cents)}</strong>
                   </span>
-                  <span className="cpill-pct">{share}%</span>
+                  <span className="cpill-pct num">{share}%</span>
                 </div>
               );
             })}
@@ -262,61 +250,37 @@ export const AdminRadar: React.FC<{
         </div>
 
         <div className="panel panel-action" style={{ padding: 20 }}>
-          <div className="page-eyebrow" style={{ color: "rgba(255,255,255,0.8)" }}>
-            Recuperado pelo Radar (30d)
-          </div>
-          <div className="radar-big-num" style={{ color: "#ffffff" }}>
+          <h2 className="panel-title">Recuperado pelo Radar (30d)</h2>
+          <div className="radar-big-num num">
             {formatCurrency(summary?.recovered30dCents || 0)}
           </div>
-          <div className="radar-saved-meta" style={{ color: "rgba(255,255,255,0.85)" }}>
+          <div className="radar-saved-meta">
             {summary?.recoveredCount || 0} pacientes salvos de volta para a agenda · Total acumulado:{" "}
-            <strong>{formatCurrency(summary?.recoveredTotalCents || 0)}</strong>
+            <strong className="num">{formatCurrency(summary?.recoveredTotalCents || 0)}</strong>
           </div>
         </div>
       </div>
 
-      <div className="seg-tabs" role="tablist">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === "antiNoshow"}
-          className={`seg-tab${tab === "antiNoshow" ? " is-active" : ""}`}
-          onClick={() => setTab("antiNoshow")}
-        >
-          Anti-No-Show 24h
-          <span className="seg-tab-count">{summary?.antiNoshowCount || 0}</span>
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === "stalledProposals"}
-          className={`seg-tab${tab === "stalledProposals" ? " is-active" : ""}`}
-          onClick={() => setTab("stalledProposals")}
-        >
-          Orçamentos Parados
-          <span className="seg-tab-count">{summary?.stalledProposalsCount || 0}</span>
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === "overdueReturns"}
-          className={`seg-tab${tab === "overdueReturns" ? " is-active" : ""}`}
-          onClick={() => setTab("overdueReturns")}
-        >
-          Retornos Vencidos
-          <span className="seg-tab-count">{summary?.overdueReturnsCount || 0}</span>
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === "history"}
-          className={`seg-tab${tab === "history" ? " is-active" : ""}`}
-          onClick={() => setTab("history")}
-        >
-          Histórico
-          <span className="seg-tab-count">{historyItems.length}</span>
-        </button>
-      </div>
+      <Tabs value={tab} onValueChange={(v) => v && setTab(v as "antiNoshow" | "stalledProposals" | "overdueReturns" | "history")}>
+        <TabsList className="seg-tabs" aria-label="Filas de recuperação">
+          <TabsTab value="antiNoshow" className={`seg-tab${tab === "antiNoshow" ? " is-active" : ""}`}>
+            Anti-No-Show 24h
+            <span className="seg-tab-count num">{summary?.antiNoshowCount || 0}</span>
+          </TabsTab>
+          <TabsTab value="stalledProposals" className={`seg-tab${tab === "stalledProposals" ? " is-active" : ""}`}>
+            Orçamentos Parados
+            <span className="seg-tab-count num">{summary?.stalledProposalsCount || 0}</span>
+          </TabsTab>
+          <TabsTab value="overdueReturns" className={`seg-tab${tab === "overdueReturns" ? " is-active" : ""}`}>
+            Retornos Vencidos
+            <span className="seg-tab-count num">{summary?.overdueReturnsCount || 0}</span>
+          </TabsTab>
+          <TabsTab value="history" className={`seg-tab${tab === "history" ? " is-active" : ""}`}>
+            Histórico
+            <span className="seg-tab-count num">{historyItems.length}</span>
+          </TabsTab>
+        </TabsList>
+      </Tabs>
 
       {loading && !data ? (
         <div className="panel" style={{ padding: 24, color: "var(--tinta-2)" }}>
@@ -430,7 +394,7 @@ export const AdminRadar: React.FC<{
                       disabled={busyId === item.id}
                       onClick={() => handleLogOutcome(item, "recovered")}
                     >
-                      <CheckCircle2 size={14} /> Marcar recuperado
+                      <CircleCheck size={14} /> Marcar recuperado
                     </button>
                     <button
                       type="button"
@@ -439,7 +403,7 @@ export const AdminRadar: React.FC<{
                       onClick={() => handleLogOutcome(item, "dismissed")}
                       title="Dispensar"
                     >
-                      <XCircle size={14} />
+                      <CircleX size={14} />
                     </button>
                   </div>
                 </div>

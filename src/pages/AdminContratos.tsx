@@ -1,22 +1,24 @@
 import { Paginacao, usePaginacao } from "../components/Paginacao";
 import { ReceberComo } from "../components/FormaPagamento";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { Tabs, TabsList, TabsTab } from "@ui-sdk/react/tabs";
+import { Dialog, DialogBackdrop, DialogContent, DialogTitle } from "@ui-sdk/react/dialog";
 import {
-  AlertCircle,
-  Building2,
+  CircleExclamationPoint,
+  BuildingComplex,
   Check,
-  CheckCircle2,
+  CircleCheck,
   Copy,
   MessageCircle,
   QrCode,
-  FileSignature,
-  Loader2,
+  FilePenLine,
+  LoaderCircle,
   Plus,
   Printer,
   Receipt,
   Save,
   Search,
-  Trash2,
+  Trash,
   User,
   X,
 } from "lucide-react";
@@ -35,16 +37,12 @@ import {
 } from "../lib/api";
 import { reaisToCents } from "../lib/money";
 import { openContract } from "../lib/contrato-a4";
-import "../styles/equipes.css";
-import "../styles/servicos.css";
-import "../styles/contratos.css";
 
 interface Servico {
   id: string;
   name: string;
   priceCents: number;
   active: boolean;
-  sigtapCode: string;
 }
 
 interface Proposta {
@@ -69,7 +67,6 @@ const STATUS_BADGE: Record<ContractStatus, string> = {
 };
 const CLIENT_TYPES = [
   { v: "convenio", l: "Convênio" },
-  { v: "prefeitura", l: "Prefeitura" },
   { v: "empresa", l: "Empresa" },
 ] as const;
 const METHODS = [
@@ -225,7 +222,7 @@ const PatientPicker: React.FC<{ name: string; onPick: (id: string, name: string)
     );
   }
   return (
-    <div className="sv-sigtap">
+    <div className="sv-busca">
       <div className="at-search">
         <Search size={15} />
         <input className="input" placeholder="Buscar paciente pelo nome" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar paciente" />
@@ -394,7 +391,7 @@ const ContractForm: React.FC<{
             </div>
             <div>
               <label className="field-label" htmlFor="ct-cname">Nome</label>
-              <input id="ct-cname" className="input" placeholder="Ex.: Prefeitura de Campinas" value={f.clientName} onChange={(e) => set("clientName", e.target.value)} maxLength={160} />
+              <input id="ct-cname" className="input" placeholder="Ex.: Convênio Odonto Exemplo" value={f.clientName} onChange={(e) => set("clientName", e.target.value)} maxLength={160} />
             </div>
           </div>
           <div className="at-two">
@@ -424,7 +421,7 @@ const ContractForm: React.FC<{
       <input
         id="ct-title"
         className="input"
-        placeholder={isPatient ? "Ex.: Pacote 10 sessões de fisioterapia" : "Ex.: Consultas de cardiologia para a rede municipal"}
+        placeholder={isPatient ? "Ex.: Tratamento ortodôntico com aparelho fixo" : "Ex.: Atendimento odontológico para os funcionários"}
         value={f.title}
         onChange={(e) => set("title", e.target.value)}
         maxLength={180}
@@ -475,7 +472,7 @@ const ContractForm: React.FC<{
               disabled={moneyLocked || f.items.length === 1}
               onClick={() => setF((x) => ({ ...x, items: x.items.filter((y) => y.key !== r.key) }))}
             >
-              <Trash2 size={15} />
+              <Trash size={15} />
             </button>
           </div>
         ))}
@@ -572,7 +569,7 @@ const ContractForm: React.FC<{
       {moneyLocked && <p className="field-hint">Contrato ativo: valor, parcelas e paciente ficam travados. Para mudar, cancele e faça outro.</p>}
       {err && (
         <p className="sv-err" role="alert">
-          <AlertCircle size={14} /> {err}
+          <CircleExclamationPoint size={14} /> {err}
         </p>
       )}
       <footer className="at-modal-foot">
@@ -671,7 +668,7 @@ const ContractView: React.FC<{
         )}
       </div>
 
-      {c.expired && <p className="sm-warn"><AlertCircle size={14} /> <span>A vigência acabou. Encerre o contrato ou faça um novo.</span></p>}
+      {c.expired && <p className="sm-warn"><CircleExclamationPoint size={14} /> <span>A vigência acabou. Encerre o contrato ou faça um novo.</span></p>}
 
       <table className="ct-table">
         <thead>
@@ -843,7 +840,7 @@ const ContractView: React.FC<{
             </span>
             {prod.charge ? (
               <span className="badge badge-ok">
-                <CheckCircle2 size={12} /> Cobrança lançada: {formatCurrency(prod.charge.amountCents)}
+                <CircleCheck size={12} /> Cobrança lançada: {formatCurrency(prod.charge.amountCents)}
               </span>
             ) : (
               <button
@@ -866,7 +863,7 @@ const ContractView: React.FC<{
 
       {err && (
         <p className="sv-err" role="alert">
-          <AlertCircle size={14} /> {err}
+          <CircleExclamationPoint size={14} /> {err}
         </p>
       )}
 
@@ -883,7 +880,7 @@ const ContractView: React.FC<{
               disabled={busy}
               onClick={() => ask(`Apagar o rascunho ${c.number}?`) && void run(() => api.gestao.deleteContract(c.id), "Rascunho apagado.")}
             >
-              <Trash2 size={15} /> Apagar
+              <Trash size={15} /> Apagar
             </button>
             <button type="button" className="btn btn-secondary" disabled={busy} onClick={onEdit}>
               Editar
@@ -900,7 +897,7 @@ const ContractView: React.FC<{
                 ) && void run(() => api.gestao.setContractStatus(c.id, "ativo"), isPatient ? "Contrato ativo. Parcelas lançadas no Financeiro." : "Contrato ativo.")
               }
             >
-              <CheckCircle2 size={15} /> Ativar
+              <CircleCheck size={15} /> Ativar
             </button>
           </>
         )}
@@ -940,7 +937,7 @@ const ContractView: React.FC<{
   );
 };
 
-/** Contratos da clínica: com paciente (pacote, plano) e com convênio, prefeitura ou empresa. */
+/** Contratos da clínica: com paciente (tratamento, plano) e com convênio ou empresa. */
 export const AdminContratos: React.FC<{ context: AdminContextResponse; soPaciente?: boolean }> = ({ context, soPaciente = false }) => {
   const [tab, setTab] = useState<ContractKind>("paciente");
   const [list, setList] = useState<Contract[] | null>(null);
@@ -1001,13 +998,13 @@ export const AdminContratos: React.FC<{ context: AdminContextResponse; soPacient
           <p className="page-sub">
             {soPaciente
               ? "Feche pacotes e planos com o paciente, cobre as parcelas no Pix e marque o que recebeu."
-              : "Pacotes e planos de pacientes, e contratos com convênio, prefeitura ou empresa."}
+              : "Tratamentos e planos de pacientes, e contratos com convênio ou empresa."}
           </p>
         </div>
         <div className="page-actions">
           {!soPaciente && (
             <button type="button" className="btn btn-secondary" onClick={() => setOpen({ c: null, clinic: null, form: emptyForm("convenio") })}>
-              <Building2 size={15} /> Novo convênio
+              <BuildingComplex size={15} /> Novo convênio
             </button>
           )}
           <button type="button" className="btn btn-primary" onClick={() => setOpen({ c: null, clinic: null, form: emptyForm("paciente") })}>
@@ -1025,25 +1022,27 @@ export const AdminContratos: React.FC<{ context: AdminContextResponse; soPacient
         </div>
       )}
 
-      <div className="ct-tabs" role="tablist" aria-label="Tipo de contrato">
-        <button type="button" role="tab" aria-selected={tab === "paciente"} className={tab === "paciente" ? "is-active" : ""} onClick={() => setTab("paciente")}>
-          <User size={15} /> Pacientes <span>{count("paciente")}</span>
-        </button>
-        {!soPaciente && (
-          <button type="button" role="tab" aria-selected={tab === "convenio"} className={tab === "convenio" ? "is-active" : ""} onClick={() => setTab("convenio")}>
-            <Building2 size={15} /> Convênios e prefeituras <span>{count("convenio")}</span>
-          </button>
-        )}
-      </div>
+      <Tabs value={tab} onValueChange={(v) => v && setTab(v as ContractKind)}>
+        <TabsList className="ct-tabs" aria-label="Tipo de contrato">
+          <TabsTab value="paciente" className={tab === "paciente" ? "is-active" : ""}>
+            <User size={15} /> Pacientes <span className="num">{count("paciente")}</span>
+          </TabsTab>
+          {!soPaciente && (
+            <TabsTab value="convenio" className={tab === "convenio" ? "is-active" : ""}>
+              <BuildingComplex size={15} /> Convênios e empresas <span className="num">{count("convenio")}</span>
+            </TabsTab>
+          )}
+        </TabsList>
+      </Tabs>
 
       <div className="panel sv-panel">
         {list === null ? (
           <p className="field-hint">
-            <Loader2 size={14} className="wa-spin" /> Carregando…
+            <LoaderCircle size={14} className="wa-spin" /> Carregando…
           </p>
         ) : shown.length === 0 ? (
           <div className="ct-empty">
-            <FileSignature size={22} aria-hidden="true" />
+            <FilePenLine size={22} aria-hidden="true" />
             <p>
               {tab === "paciente"
                 ? "Nenhum contrato de paciente. Use para pacotes de sessões e planos de tratamento: as parcelas vão para o Financeiro e as sessões contam sozinhas."
@@ -1094,56 +1093,55 @@ export const AdminContratos: React.FC<{ context: AdminContextResponse; soPacient
         <Paginacao pagina={pagCt.pagina} paginas={pagCt.paginas} total={pagCt.total} porPagina={pagCt.porPagina} onPagina={pagCt.setPagina} onPorPagina={pagCt.setPorPagina} rotulo="contratos" />
       </div>
 
-      {open && (
-        <div className="at-modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && setOpen(null)}>
-          <div className="at-modal is-wide ct-modal" role="dialog" aria-modal="true" aria-label={title}>
-            <header className="at-modal-head">
-              <div>
-                <h2>{title}</h2>
-                {open.c && !open.form && (
-                  <p>
-                    <span className={`badge ${open.c.expired ? "badge-warn" : STATUS_BADGE[open.c.status]}`}>{open.c.expired ? "Vencido" : STATUS_LABEL[open.c.status]}</span>{" "}
-                    {open.c.kind === "paciente" ? "Contrato de paciente" : "Convênio, prefeitura ou empresa"}
-                  </p>
-                )}
-              </div>
-              <button type="button" className="btn btn-ghost btn-sm" onClick={() => setOpen(null)} aria-label="Fechar">
-                <X size={18} />
-              </button>
-            </header>
-            {open.form ? (
-              <ContractForm
-                initial={open.form}
-                services={services}
-                onCancel={() => (open.c ? setOpen({ ...open, form: null }) : setOpen(null))}
-                onSaved={(c, msg) => {
-                  flash("ok", msg);
-                  setTab(c.kind);
-                  void load();
-                  void openContractView(c.id);
-                }}
-              />
-            ) : open.c ? (
-              <ContractView
-                c={open.c}
-                clinic={open.clinic}
-                month={month}
-                onMonth={(m) => {
-                  setMonth(m);
-                  if (open.c) void openContractView(open.c.id, m);
-                }}
-                onEdit={() => open.c && setOpen({ ...open, form: formFrom(open.c) })}
-                onChanged={(c, msg) => {
-                  flash("ok", msg);
-                  void load();
-                  if (c) setOpen({ ...open, c, form: null });
-                  else setOpen(null);
-                }}
-              />
-            ) : null}
-          </div>
-        </div>
-      )}
+      <Dialog open={Boolean(open)} onOpenChange={(isOpen) => { if (!isOpen) setOpen(null); }}>
+        <DialogBackdrop className="at-modal-backdrop" />
+        <DialogContent className="at-modal is-wide ct-modal" aria-label={title}>
+          <header className="at-modal-head">
+            <div>
+              <DialogTitle>{title}</DialogTitle>
+              {open?.c && !open.form && (
+                <p>
+                  <span className={`badge ${open.c.expired ? "badge-warn" : STATUS_BADGE[open.c.status]}`}>{open.c.expired ? "Vencido" : STATUS_LABEL[open.c.status]}</span>{" "}
+                  {open.c.kind === "paciente" ? "Contrato de paciente" : "Convênio ou empresa"}
+                </p>
+              )}
+            </div>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setOpen(null)} aria-label="Fechar">
+              <X size={18} />
+            </button>
+          </header>
+          {open?.form ? (
+            <ContractForm
+              initial={open.form}
+              services={services}
+              onCancel={() => (open.c ? setOpen({ ...open, form: null }) : setOpen(null))}
+              onSaved={(c, msg) => {
+                flash("ok", msg);
+                setTab(c.kind);
+                void load();
+                void openContractView(c.id);
+              }}
+            />
+          ) : open?.c ? (
+            <ContractView
+              c={open.c}
+              clinic={open.clinic}
+              month={month}
+              onMonth={(m) => {
+                setMonth(m);
+                if (open.c) void openContractView(open.c.id, m);
+              }}
+              onEdit={() => open.c && setOpen({ ...open, form: formFrom(open.c) })}
+              onChanged={(c, msg) => {
+                flash("ok", msg);
+                void load();
+                if (c) setOpen({ ...open, c, form: null });
+                else setOpen(null);
+              }}
+            />
+          ) : null}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 };

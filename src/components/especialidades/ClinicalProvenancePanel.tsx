@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { AlertTriangle, CheckCircle2, Pill, Plus, RefreshCw, ShieldAlert } from "lucide-react";
+import { TriangleExclamationPoint, CircleCheck, Pill, Plus, RefreshCw, ShieldExclamationPoint } from "lucide-react";
 import { api, type StructuredAllergy, type StructuredMedication } from "../../lib/api";
 
 interface Props {
@@ -137,7 +137,7 @@ export function ClinicalProvenancePanel({
     <section className="p360-section" style={{ display: "grid", gap: "12px" }}>
       <div className="p360-section-head">
         <h3 className="p360-section-title" style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-          <ShieldAlert size={15} /> Alergias e Medicamentos em Uso (com Proveniência)
+          <ShieldExclamationPoint size={15} /> Alergias e Medicamentos em Uso (com Proveniência)
         </h3>
         <span className="p360-hint">
           Histórico preservado sem exclusão · sincroniza automaticamente com alertas farmacológicos (CDS)
@@ -172,7 +172,7 @@ export function ClinicalProvenancePanel({
         >
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" }}>
             <strong style={{ fontSize: "13px", display: "flex", alignItems: "center", gap: "6px" }}>
-              <AlertTriangle size={14} color={activeAllergies.length > 0 ? "#dc2626" : "#64748b"} />
+              <TriangleExclamationPoint size={14} color={activeAllergies.length > 0 ? "#dc2626" : "#64748b"} />
               Alergias ({activeAllergies.length} ativas)
             </strong>
             {canEdit && (
@@ -280,7 +280,7 @@ export function ClinicalProvenancePanel({
                             onClick={() => handleUpdateAllergy(a.id, { verify: true })}
                             style={{ padding: "2px 6px", fontSize: "11px" }}
                           >
-                            <CheckCircle2 size={11} /> Revalidar
+                            <CircleCheck size={11} /> Revalidar
                           </button>
                           <button
                             type="button"

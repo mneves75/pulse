@@ -650,12 +650,12 @@ ${settings.instructions ? `\nINSTRUÇÕES DA CLÍNICA:\n${settings.instructions}
    * O que a clinica mandou depois da ultima mensagem do paciente vai em `alreadySent`,
    * para entrar no prompt como "ja enviado, nao repita". Nada se perde.
    */
-  function buildHistory(contactId) {
+  function buildHistory(clinicId, contactId) {
     const rows = db
       .prepare(
-        "SELECT direction, body, meta_json FROM wa_messages WHERE contact_id = ? AND direction IN ('in', 'out') AND status != 'failed' ORDER BY created_at DESC, rowid DESC LIMIT 16",
+        "SELECT direction, body, meta_json FROM wa_messages WHERE clinic_id = ? AND contact_id = ? AND direction IN ('in', 'out') AND status != 'failed' ORDER BY created_at DESC, rowid DESC LIMIT 16",
       )
-      .all(contactId)
+      .all(clinicId, contactId)
       .reverse();
     const msgs = [];
     for (const r of rows) {
@@ -683,7 +683,7 @@ ${settings.instructions ? `\nINSTRUÇÕES DA CLÍNICA:\n${settings.instructions}
     const contact = db.prepare("SELECT * FROM wa_contacts WHERE id = ? AND clinic_id = ?").get(contactId, clinicId);
     if (!contact) return { ok: false, error: "Conversa não encontrada." };
     const agent = getAgent(clinicId, contact.assigned_agent_id);
-    const { messages, alreadySent } = buildHistory(contactId);
+    const { messages, alreadySent } = buildHistory(clinicId, contactId);
     let system = buildSystemPrompt(clinicId, contact, agent?.active ? agent : null);
     if (!messages.length) {
       // So acontece na sugestao manual: o paciente nunca escreveu.
@@ -866,8 +866,8 @@ ${settings.instructions ? `\nINSTRUÇÕES DA CLÍNICA:\n${settings.instructions}
   }
 
   /**
-   * Assistente do médico: conversa de apoio à decisão durante o atendimento.
-   * Vai para a IA só o que o médico autorizou: idade, queixa, escuta, alergias,
+   * Assistente do dentista: conversa de apoio à decisão durante o atendimento.
+   * Vai para a IA só o que o dentista autorizou: idade, queixa, alergias,
    * remédios em uso e o rascunho do SOAP. Nunca nome, CPF, telefone ou endereço.
    */
   async function assistenteMedico(clinicId, { contexto = "", messages = [], who = "" }) {

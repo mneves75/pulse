@@ -7,17 +7,17 @@
  * A clínica de exemplo, as contas da demo e quem não é da gestão nunca veem o assistente.
  */
 import express from "express";
-import { CBO_FORA_DA_LISTA, formatCbo, isAllowedCbo, specialtyFromCbo } from "./cbo.mjs";
+import { ESPECIALIDADE_PADRAO, especialidadeOdonto } from "./especialidades-odonto.mjs";
 import { createActiveClinicMiddleware, createRequireAuth, hasAccess } from "./auth.mjs";
 import { makeId } from "./db.mjs";
-import { DEMO_EMAIL } from "./security.mjs";
+import { DEMO_CLINIC_ID, DEMO_EMAIL } from "./security.mjs";
 
 /** Colunas novas. Clínicas que já existiam antes do assistente ficam como "já feito". */
 export function ensurePrimeiroAcessoSchema(db) {
   const cols = db.prepare("PRAGMA table_info(clinics)").all().map((c) => c.name);
   if (!cols.includes("exemplo")) {
     db.exec("ALTER TABLE clinics ADD COLUMN exemplo INTEGER NOT NULL DEFAULT 0");
-    db.exec("UPDATE clinics SET exemplo = 1 WHERE id IN ('cli_helena', 'cli_odontoprime')");
+    db.prepare("UPDATE clinics SET exemplo = 1 WHERE id = ?").run(DEMO_CLINIC_ID);
   }
   if (!cols.includes("onboarding_done_at")) {
     db.exec("ALTER TABLE clinics ADD COLUMN onboarding_done_at TEXT DEFAULT NULL");
@@ -64,7 +64,6 @@ export function statusPrimeiroAcesso(db, req) {
           uf: row.state || "",
           endereco: row.address || "",
           slug: row.slug,
-          cnes: row.cnes || "",
         }
       : null,
     feito: {
@@ -103,18 +102,19 @@ export function createPrimeiroAcessoRouter(db) {
     if (!soGestao(req, res) || !naoNoExemplo(req, res)) return;
     const membro = db.prepare("SELECT * FROM clinic_members WHERE user_id = ? AND clinic_id = ?").get(req.user.id, req.clinic.id);
     if (!membro) return res.status(404).json({ error: "Você não é desta clínica.", code: "NOT_FOUND" });
-    const funcao = String(req.body?.funcao || "Médico(a)").trim().slice(0, 120) || "Médico(a)";
+    const funcao = String(req.body?.funcao || "Cirurgião-dentista").trim().slice(0, 120) || "Cirurgião-dentista";
     const registro = String(req.body?.registro || "").trim().slice(0, 80);
-    if (!isAllowedCbo(req.body?.cboCode)) return res.status(400).json({ error: CBO_FORA_DA_LISTA, code: "CBO_REQUIRED" });
+    const especialidade = especialidadeOdonto(req.body?.specialtyKey ?? ESPECIALIDADE_PADRAO);
+    if (!especialidade) return res.status(400).json({ error: "Escolha a especialidade na lista do CFO.", code: "INVALID_SPECIALTY" });
     let profId = membro.professional_id;
     if (profId && db.prepare("SELECT 1 FROM professionals WHERE id = ? AND clinic_id = ?").get(profId, req.clinic.id)) {
-      db.prepare("UPDATE professionals SET role = ?, registry = ?, cbo_code = ?, specialty_key = ?, active = 1 WHERE id = ?").run(funcao, registro, formatCbo(req.body.cboCode), specialtyFromCbo(req.body.cboCode), profId);
+      db.prepare("UPDATE professionals SET role = ?, registry = ?, specialty_key = ?, active = 1 WHERE id = ?").run(funcao, registro, especialidade.id, profId);
     } else {
       profId = makeId("prof");
       db.prepare(`
-        INSERT INTO professionals (id, clinic_id, name, role, cbo_code, specialty_key, registry, bio, avatar_url, room_name, commission_pct, slot_interval_min, schedule_json, active, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, '', ?, 'Consultorio 01', 0, 30, '{}', 1, ?)
-      `).run(profId, req.clinic.id, String(req.user.name || 'Profissional').slice(0, 120), funcao, formatCbo(req.body.cboCode), specialtyFromCbo(req.body.cboCode), registro, String(req.user.avatarUrl || req.user.avatar_url || ''), new Date().toISOString());
+        INSERT INTO professionals (id, clinic_id, name, role, specialty_key, registry, bio, avatar_url, room_name, commission_pct, slot_interval_min, schedule_json, active, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, '', ?, 'Consultório 01', 0, 30, '{}', 1, ?)
+      `).run(profId, req.clinic.id, String(req.user.name || 'Profissional').slice(0, 120), funcao, especialidade.id, registro, String(req.user.avatarUrl || req.user.avatar_url || ''), new Date().toISOString());
     }
     const acessos = new Set(String(membro.accesses || "").split(",").map((s) => s.trim()).filter(Boolean));
     if (membro.role === "owner" || membro.role === "admin") acessos.add("gestao");

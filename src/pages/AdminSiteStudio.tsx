@@ -5,12 +5,12 @@ import {
   Plus,
   Save,
   Smartphone,
-  Trash2,
+  Trash,
 } from "lucide-react";
 import { api, type AdminContextResponse } from "../lib/api";
 import { navigate } from "../lib/router";
 import { FotosDoSite } from "../components/FotosDoSite";
-import { CboPicker } from "../components/CboPicker";
+import { ESPECIALIDADES_ODONTO, ESPECIALIDADE_PADRAO } from "../lib/especialidades";
 
 type StudioTab = "identidade" | "fotos" | "pix" | "servicos" | "equipe" | "faqs";
 
@@ -57,7 +57,6 @@ export const AdminSiteStudio: React.FC<{
 
   const [clinicForm, setClinicForm] = useState({
     name: "",
-    cnes: "",
     cnpj: "",
     specialty: "",
     tagline: "",
@@ -75,7 +74,7 @@ export const AdminSiteStudio: React.FC<{
     tvNotice: "",
   });
 
-  const [newProf, setNewProf] = useState({ name: "", role: "", councilCode: "", cboCode: "", roomName: "Consultorio 03" });
+  const [newProf, setNewProf] = useState({ name: "", role: "", councilCode: "", specialtyKey: ESPECIALIDADE_PADRAO, roomName: "Consultório 03" });
   const [faqs, setFaqs] = useState<Array<{ q: string; a: string }>>([]);
 
   const loadStudio = useCallback(async () => {
@@ -84,7 +83,6 @@ export const AdminSiteStudio: React.FC<{
     const c = res.clinic || {};
     setClinicForm({
       name: String(c.name || ""),
-      cnes: String(c.cnes || ""),
       cnpj: String(c.cnpj || ""),
       specialty: String(c.specialty || ""),
       tagline: String(c.tagline || ""),
@@ -131,7 +129,7 @@ export const AdminSiteStudio: React.FC<{
     e.preventDefault();
     if (!newProf.name.trim()) return;
     await api.growth.createProfessional({ ...newProf, registry: newProf.councilCode });
-    setNewProf({ name: "", role: "", councilCode: "", cboCode: "", roomName: "Consultório 03" });
+    setNewProf({ name: "", role: "", councilCode: "", specialtyKey: ESPECIALIDADE_PADRAO, roomName: "Consultório 03" });
     await loadStudio();
     notifySaved("Profissional adicionado à equipe.");
   };
@@ -142,14 +140,13 @@ export const AdminSiteStudio: React.FC<{
     notifySaved("Perguntas frequentes salvas.");
   };
 
-  const slug = String(data?.clinic?.slug || context?.clinic?.slug || "dra-helena-vilar");
+  const slug = String(data?.clinic?.slug || context?.clinic?.slug || "clinica-sorriso-demo");
   const previewUrl = `/?clinic=${encodeURIComponent(slug)}&v=${previewRev}`;
 
   return (
     <div style={{ display: "grid", gap: 16 }}>
       <div className="page-head">
         <div>
-          <span className="page-eyebrow">Mini-PageCraft Ao Vivo</span>
           <h1 className="page-title">Estúdio do site</h1>
           <p className="page-sub">
             Edite headline, paleta, chave Pix, procedimentos e equipe vendo a Landing Page pública atualizar ao lado.
@@ -214,17 +211,10 @@ export const AdminSiteStudio: React.FC<{
                   onChange={(e) => setClinicForm({ ...clinicForm, name: e.target.value })}
                 />
               </div>
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-                <div>
-                  <label className="field-label" htmlFor="studio-cnes">CNES da unidade</label>
-                  <input id="studio-cnes" className="input" inputMode="numeric" maxLength={9} value={clinicForm.cnes}
-                    onChange={(e) => setClinicForm({ ...clinicForm, cnes: e.target.value })} />
-                </div>
-                <div>
-                  <label className="field-label" htmlFor="studio-cnpj">CNPJ da unidade</label>
-                  <input id="studio-cnpj" className="input" inputMode="numeric" maxLength={18} value={clinicForm.cnpj}
-                    onChange={(e) => setClinicForm({ ...clinicForm, cnpj: e.target.value })} />
-                </div>
+              <div>
+                <label className="field-label" htmlFor="studio-cnpj">CNPJ da unidade</label>
+                <input id="studio-cnpj" className="input" inputMode="numeric" maxLength={18} value={clinicForm.cnpj}
+                  onChange={(e) => setClinicForm({ ...clinicForm, cnpj: e.target.value })} />
               </div>
               <div>
                 <label className="field-label">Especialidade</label>
@@ -361,7 +351,7 @@ export const AdminSiteStudio: React.FC<{
             <div className="panel" style={{ display: "grid", gap: 10, padding: 14 }}>
               <p className="panel-title" style={{ margin: 0 }}>Os serviços agora têm tela própria</p>
               <p className="panel-sub" style={{ margin: 0 }}>
-                Preço, duração, sinal e código SUS ficam em <strong>Serviços</strong>. O site mostra os que estão marcados como
+                Preço, duração e sinal ficam em <strong>Serviços</strong>. O site mostra os que estão marcados como
                 &ldquo;Mostrar no site&rdquo;. {(data?.services || []).filter((x) => x.active !== false).length} ativos hoje.
               </p>
               <button type="button" className="btn btn-primary btn-sm" style={{ justifySelf: "start" }} onClick={() => navigate("/admin/servicos")}>
@@ -373,7 +363,7 @@ export const AdminSiteStudio: React.FC<{
           {tab === "equipe" && (
             <div style={{ display: "grid", gap: 12 }}>
               <p className="field-hint" style={{ margin: 0 }}>
-                Médico ou dentista que vai entrar no sistema: cadastre em Configurações → Funcionários, com a equipe Consultório. O cadastro
+                Dentista ou auxiliar que vai entrar no sistema: cadastre em Configurações → Funcionários, com a equipe Consultório. O cadastro
                 dele na agenda e no site nasce junto. Aqui é para quem só aparece no site.
               </p>
               <form onSubmit={handleAddProf} style={{ display: "grid", gap: 8 }}>
@@ -387,18 +377,25 @@ export const AdminSiteStudio: React.FC<{
                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
                   <input
                     className="input"
-                    placeholder="Especialidade / Cargo"
+                    placeholder="Como aparece no site (ex.: Ortodontista)"
                     value={newProf.role}
                     onChange={(e) => setNewProf({ ...newProf, role: e.target.value })}
                   />
                   <input
                     className="input mono"
-                    placeholder="CRM / CRO"
+                    placeholder="CRO (ex.: CRO-DF 12345)"
                     value={newProf.councilCode}
                     onChange={(e) => setNewProf({ ...newProf, councilCode: e.target.value })}
                   />
                 </div>
-                <div><span className="field-label">CBO do profissional</span><CboPicker required value={newProf.cboCode || ""} onChange={(cboCode) => setNewProf({ ...newProf, cboCode })} /></div>
+                <div>
+                  <label className="field-label" htmlFor="studio-prof-esp">Especialidade (CFO)</label>
+                  <select id="studio-prof-esp" className="select" required value={newProf.specialtyKey} onChange={(e) => setNewProf({ ...newProf, specialtyKey: e.target.value })}>
+                    {ESPECIALIDADES_ODONTO.map((esp) => (
+                      <option key={esp.id} value={esp.id}>{esp.label}</option>
+                    ))}
+                  </select>
+                </div>
                 <button type="submit" className="btn btn-primary btn-sm">
                   <Plus size={14} /> Adicionar profissional
                 </button>
@@ -430,7 +427,7 @@ export const AdminSiteStudio: React.FC<{
                       notifySaved("Profissional removido.");
                     }}
                   >
-                    <Trash2 size={14} />
+                    <Trash size={14} />
                   </button>
                 </div>
               ))}

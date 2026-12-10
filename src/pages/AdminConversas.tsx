@@ -1,22 +1,23 @@
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import React, { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Tabs, TabsList, TabsTab } from "@ui-sdk/react/tabs";
 import {
-  AlertCircle,
+  CircleExclamationPoint,
   ArrowLeft,
   ArrowRightLeft,
   Bot,
   Check,
   CheckCheck,
-  CheckCircle2,
+  CircleCheck,
   ChevronDown,
   Copy,
   Eye,
   FileText,
   Hand,
   Inbox,
-  Link2,
+  LinkHorizontal,
   Lock,
   MessageCircle,
-  MoreHorizontal,
+  Ellipsis,
   Plug,
   Plus,
   QrCode,
@@ -43,7 +44,10 @@ import {
 } from "../lib/api";
 import { navigate } from "../lib/router";
 import { accessesOf } from "../lib/spaces";
-import { PatientDrawer360 } from "../components/PatientDrawer360";
+import { formatPhoneBr } from "../lib/phone";
+const PatientDrawer360 = lazy(() =>
+  import("../components/PatientDrawer360").then((m) => ({ default: m.PatientDrawer360 })),
+);
 import {
   SECTOR_SUGGESTIONS,
   SectorBanner,
@@ -56,12 +60,9 @@ import {
   sectorColor,
   type SectorKey,
 } from "../components/SectorHub";
-import "../styles/whatsapp.css";
-import "../styles/setores.css";
 import { chatMembers, SectorManagerModal } from "../components/SectorManager";
 import { AgentManagerModal } from "../components/AgentManager";
 import { TestarAtendimento } from "../components/TestarAtendimento";
-import "../styles/configuracoes.css";
 
 const LIST_POLL_MS = 5000;
 const MESSAGES_POLL_MS = 4000;
@@ -72,18 +73,6 @@ interface PatientOption {
   id: string;
   name: string;
   phone: string;
-}
-
-export function formatPhoneBr(digits: string): string {
-  const d = String(digits || "").replace(/\D/g, "");
-  if (d.startsWith("55") && (d.length === 12 || d.length === 13)) {
-    const ddd = d.slice(2, 4);
-    const rest = d.slice(4);
-    return rest.length === 9
-      ? `+55 (${ddd}) ${rest.slice(0, 5)}-${rest.slice(5)}`
-      : `+55 (${ddd}) ${rest.slice(0, 4)}-${rest.slice(4)}`;
-  }
-  return d ? `+${d}` : "";
 }
 
 function horaCurta(iso: string | null): string {
@@ -604,26 +593,12 @@ export const AdminConversas: React.FC<{ context: AdminContextResponse }> = ({ co
       <div className="wa-conv-head">
         <div className="wa-conv-title">
           <h1 className="page-title">Conversas</h1>
-          {status && (
-            <span className={`wa-conn ${connected ? "on" : "off"}`}>
-              <span className="wa-conn-dot" aria-hidden="true" />
-              {connected ? "WhatsApp conectado" : "WhatsApp desconectado"}
-            </span>
-          )}
+          <span className={`wa-conn ${status ? (connected ? "on" : "off") : ""}`}>
+            <span className="wa-conn-dot" aria-hidden="true" />
+            {!status ? "WhatsApp..." : connected ? "WhatsApp conectado" : "WhatsApp offline"}
+          </span>
         </div>
         <div className="wa-conv-actions">
-          {team && (multi || team.settings.autoAssign === "balanced") && (
-            <button
-              type="button"
-              className={`wa-avail ${team.me.available ? "on" : ""}`}
-              onClick={() => void toggleAvailable()}
-              aria-pressed={team.me.available}
-              title={team.me.available ? "Você recebe conversas novas. Clique para ficar ausente." : "Você está ausente e não recebe conversas novas."}
-            >
-              <span className="wa-conn-dot" aria-hidden="true" />
-              {team.me.available ? "Disponível" : "Ausente"}
-            </button>
-          )}
           <button type="button" className="btn btn-secondary btn-sm" onClick={() => setShowTeste(true)}>
             <Sparkles size={15} /> Testar atendimento
           </button>
@@ -638,31 +613,17 @@ export const AdminConversas: React.FC<{ context: AdminContextResponse }> = ({ co
               <button type="button" className="btn btn-ghost btn-sm" onClick={() => navigate("/admin/configuracoes#equipe")}>
                 <Users size={15} /> Equipe
               </button>
-              <button type="button" className="btn btn-ghost btn-sm" onClick={() => navigate("/admin/configuracoes#whatsapp")}>
-                <Plug size={15} /> WhatsApp
+              <button
+                type="button"
+                className={`btn btn-sm ${status && !connected ? "btn-primary" : "btn-ghost"}`}
+                onClick={() => navigate("/admin/configuracoes#whatsapp")}
+              >
+                <Plug size={15} /> {status && !connected ? "Conectar" : "WhatsApp"}
               </button>
             </>
           )}
         </div>
       </div>
-
-      {status && !connected && (
-        <div className="wa-banner wa-banner-slim" role="status">
-          <AlertCircle size={16} />
-          <span>
-            {status.provider === "baileys"
-              ? "As mensagens ficam salvas aqui, mas só saem depois que você ler o QR."
-              : status.lastError || "Conexão incompleta."}
-          </span>
-          {isGestao ? (
-            <button type="button" className="btn btn-sm btn-primary" onClick={() => navigate("/admin/configuracoes#whatsapp")}>
-              <QrCode size={14} /> Conectar
-            </button>
-          ) : (
-            <span className="wa-banner-hint">Peça para a gestão conectar.</span>
-          )}
-        </div>
-      )}
 
       {notice && (
         <div className={`wa-notice wa-notice-${notice.tone} wa-toast`} role={notice.tone === "err" ? "alert" : "status"}>
@@ -670,6 +631,13 @@ export const AdminConversas: React.FC<{ context: AdminContextResponse }> = ({ co
         </div>
       )}
 
+      {(!team || loadingList) && !conversations.length ? (
+        <div className="wa-shell" aria-busy="true" style={{ padding: 20, display: "grid", gap: 12, alignContent: "start" }}>
+          <div className="sk sk-row" />
+          <div className="sk sk-row" />
+          <div className="sk sk-row" />
+        </div>
+      ) : (
       <div
         className={`wa-shell ${selectedId ? "wa-shell-open" : ""} ${team ? "has-rail" : ""} ${team && sector === "all" && !selectedId ? "show-central" : ""}`}
       >
@@ -743,21 +711,16 @@ export const AdminConversas: React.FC<{ context: AdminContextResponse }> = ({ co
             </form>
           )}
 
-          <div className="wa-views" role="tablist" aria-label="Caixas de conversa">
-            {views.map(([id, label, count, unread]) => (
-              <button
-                key={id}
-                type="button"
-                role="tab"
-                aria-selected={view === id}
-                className={`wa-view ${view === id ? "is-active" : ""}`}
-                onClick={() => setView(id)}
-              >
-                {label}
-                {count > 0 && <span className={`wa-view-count ${unread ? "hot" : ""}`}>{count}</span>}
-              </button>
-            ))}
-          </div>
+          <Tabs value={view} onValueChange={(v) => v && setView(v as View)}>
+            <TabsList className="wa-views" aria-label="Caixas de conversa">
+              {views.map(([id, label, count, unread]) => (
+                <TabsTab key={id} value={id} className={`wa-view ${view === id ? "is-active" : ""}`}>
+                  {label}
+                  {count > 0 && <span className={`wa-view-count ${unread ? "hot" : ""}`}>{count}</span>}
+                </TabsTab>
+              ))}
+            </TabsList>
+          </Tabs>
 
           <div className="wa-chips">
             <button type="button" className={`wa-chip ${onlyUnread ? "on" : ""}`} aria-pressed={onlyUnread} onClick={() => setOnlyUnread((v) => !v)}>
@@ -1041,7 +1004,7 @@ export const AdminConversas: React.FC<{ context: AdminContextResponse }> = ({ co
                       buttonClass="btn btn-primary btn-sm"
                       label={
                         <>
-                          <CheckCircle2 size={15} /> <span className="wa-hide-xs">Finalizar</span>
+                          <CircleCheck size={15} /> <span className="wa-hide-xs">Finalizar</span>
                         </>
                       }
                     >
@@ -1057,7 +1020,7 @@ export const AdminConversas: React.FC<{ context: AdminContextResponse }> = ({ co
                               void run(() => api.whatsapp.resolve(selected.id, false), "Atendimento finalizado.");
                             }}
                           >
-                            <CheckCircle2 size={15} /> Só finalizar
+                            <CircleCheck size={15} /> Só finalizar
                           </button>
                           {team?.settings.closingMessage?.trim() && (
                             <button
@@ -1077,7 +1040,7 @@ export const AdminConversas: React.FC<{ context: AdminContextResponse }> = ({ co
                     </Popover>
                   )}
 
-                  <Popover ariaLabel="Mais ações" buttonClass="btn btn-ghost btn-sm wa-more" label={<MoreHorizontal size={18} />}>
+                  <Popover ariaLabel="Mais ações" buttonClass="btn btn-ghost btn-sm wa-more" label={<Ellipsis size={18} />}>
                     {(close) => (
                       <>
                         {selected.patientId && (
@@ -1104,7 +1067,7 @@ export const AdminConversas: React.FC<{ context: AdminContextResponse }> = ({ co
                             void ensurePatients();
                           }}
                         >
-                          <Link2 size={15} /> {selected.patientId ? "Trocar paciente vinculado" : "Vincular a um paciente"}
+                          <LinkHorizontal size={15} /> {selected.patientId ? "Trocar paciente vinculado" : "Vincular a um paciente"}
                         </button>
                         <button
                           type="button"
@@ -1149,7 +1112,7 @@ export const AdminConversas: React.FC<{ context: AdminContextResponse }> = ({ co
 
               {selected.status === "resolved" && (
                 <div className="wa-strip wa-strip-done" role="status">
-                  <CheckCircle2 size={15} />
+                  <CircleCheck size={15} />
                   <span>Atendimento finalizado. Se o paciente escrever de novo, a conversa reabre sozinha.</span>
                 </div>
               )}
@@ -1310,7 +1273,7 @@ export const AdminConversas: React.FC<{ context: AdminContextResponse }> = ({ co
                             {out && m.status === "sent" && <CheckCheck size={14} aria-label="Enviada" />}
                             {out && m.status === "failed" && (
                               <span className="wa-failed" title={m.error || "Não enviada"}>
-                                <AlertCircle size={13} /> não enviada
+                                <CircleExclamationPoint size={13} /> não enviada
                               </span>
                             )}
                           </span>
@@ -1390,8 +1353,13 @@ export const AdminConversas: React.FC<{ context: AdminContextResponse }> = ({ co
           )}
         </section>
       </div>
+      )}
 
-      <PatientDrawer360 patientId={fichaId} context={context} onClose={() => setFichaId(null)} onChanged={() => void loadList()} />
+      {fichaId && (
+        <Suspense fallback={null}>
+          <PatientDrawer360 patientId={fichaId} context={context} onClose={() => setFichaId(null)} onChanged={() => void loadList()} />
+        </Suspense>
+      )}
 
       {showAgents && team && (
         <AgentManagerModal

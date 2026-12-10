@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { Check, ChevronDown, ChevronRight, History, Plus, RotateCcw } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, RotateCcwClock, Plus, RotateCcw } from "lucide-react";
 import { api, type PatientProblem } from "../lib/api";
-import "../styles/problemas.css";
 
 const dataCurta = (iso?: string | null) => (iso ? new Date(iso).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit", year: "2-digit" }) : "");
 
@@ -115,9 +114,9 @@ export const ProblemasPanel: React.FC<{
                   if (await run(`n_${p.id}`, () => api.admin.mudarProblema(patientId, p.id, { note: nota.trim() }))) setNota("");
                 }}
               >
-                <input className="input" placeholder="Anotar como está (ex.: melhorou com fisioterapia)" value={nota} onChange={(e) => setNota(e.target.value)} />
+                <input className="input" placeholder="Anotar como está (ex.: melhorou depois da raspagem)" value={nota} onChange={(e) => setNota(e.target.value)} />
                 <button type="submit" className="btn btn-secondary btn-sm" disabled={!nota.trim() || busy === `n_${p.id}`}>
-                  <History size={13} /> Anotar
+                  <RotateCcwClock size={13} /> Anotar
                 </button>
               </form>
             )}

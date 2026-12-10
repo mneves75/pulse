@@ -5,12 +5,12 @@ import { audit } from "./security.mjs";
 import { createProblemasRouter } from "./problemas.mjs";
 import { generatePixQr, makePixTxid } from "./pix.mjs";
 import { hasAccess } from "./auth.mjs";
-import { ensurePrefeiturasSchema } from "./prefeituras.mjs";
+import { contractStatusToEvent, transition, withImmediateTx } from "./estados.mjs";
 
 /*
  * Gestão do dono: relatório do mês e contratos.
  * - Contrato de paciente: pacote ou plano. Ao ativar, as parcelas entram no Financeiro.
- * - Contrato com convênio, prefeitura ou empresa: tabela de preço por serviço, teto e
+ * - Contrato com convênio ou empresa: tabela de preço por serviço, teto e
  *   produção do mês (atendimentos marcados "pago por" este contrato).
  */
 
@@ -59,7 +59,7 @@ function addColumn(db, table, col, def) {
 }
 
 const KINDS = new Set(["paciente", "convenio"]);
-const CLIENT_TYPES = new Set(["convenio", "prefeitura", "empresa"]);
+const CLIENT_TYPES = new Set(["convenio", "empresa"]);
 const STATUSES = new Set(["rascunho", "ativo", "encerrado", "cancelado"]);
 const METHODS = new Set(["pix", "cartao_credito", "cartao_debito", "boleto", "dinheiro", "transferencia"]);
 
@@ -254,7 +254,7 @@ function nextNumber(db, clinicId) {
 
 function cleanItems(db, clinicId, raw, kind) {
   const list = Array.isArray(raw) ? raw : [];
-  const services = new Map(db.prepare("SELECT id, name, price_cents, sigtap_code FROM services WHERE clinic_id = ?").all(clinicId).map((s) => [s.id, s]));
+  const services = new Map(db.prepare("SELECT id, name, price_cents FROM services WHERE clinic_id = ?").all(clinicId).map((s) => [s.id, s]));
   const out = [];
   for (const it of list.slice(0, 60)) {
     const sid = clip(it?.serviceId, 80);
@@ -265,7 +265,6 @@ function cleanItems(db, clinicId, raw, kind) {
     out.push({
       serviceId: svc ? svc.id : null,
       name,
-      sigtapCode: svc?.sigtap_code || "",
       qty: kind === "paciente" ? Math.min(999, Math.max(1, Math.round(Number(it?.qty) || 1))) : 1,
       unitCents: cents(it?.unitCents ?? svc?.price_cents ?? 0),
     });
@@ -392,7 +391,7 @@ function readBody(db, clinic, body, current) {
   const pick = (k, fallback) => (body[k] !== undefined ? body[k] : fallback);
 
   const title = clip(pick("title", current?.title), 180);
-  if (title.length < 3) throw fail(400, "Dê um nome ao contrato (ex.: Pacote 10 sessões de fisioterapia).", "INVALID_TITLE");
+  if (title.length < 3) throw fail(400, "Dê um nome ao contrato (ex.: Tratamento ortodôntico 24 meses).", "INVALID_TITLE");
 
   let patientId = current?.patient_id || null;
   let proposalId = current?.proposal_id || null;
@@ -416,7 +415,7 @@ function readBody(db, clinic, body, current) {
   const clientType = kind === "convenio" ? clip(pick("clientType", current?.client_type || "convenio"), 20) : "";
   if (kind === "convenio" && !CLIENT_TYPES.has(clientType)) throw fail(400, "Tipo de cliente inválido.", "INVALID_CLIENT_TYPE");
   const clientName = kind === "convenio" ? clip(pick("clientName", current?.client_name), 160) : "";
-  if (kind === "convenio" && clientName.length < 2) throw fail(400, "Informe o nome do convênio, prefeitura ou empresa.", "INVALID_CLIENT");
+  if (kind === "convenio" && clientName.length < 2) throw fail(400, "Informe o nome do convênio ou empresa.", "INVALID_CLIENT");
 
   const items = body.items !== undefined ? cleanItems(db, clinic.id, body.items, kind) : safeJsonParse(current?.items_json, []);
   if (kind === "convenio" && !items.length) throw fail(400, "Coloque ao menos um serviço na tabela de preços.", "INVALID_ITEMS");
@@ -462,6 +461,15 @@ function readBody(db, clinic, body, current) {
   };
 }
 
+export function splitInstallments(totalCents, count) {
+  const rest = Math.max(0, Math.round(Number(totalCents) || 0));
+  const n = Math.min(48, Math.max(1, Math.round(Number(count) || 1)));
+  if (rest <= 0) return [];
+  const base = Math.floor(rest / n);
+  const first = rest - base * (n - 1);
+  return Array.from({ length: n }, (_, i) => (i === 0 ? first : base));
+}
+
 /** Parcelas do contrato de paciente no Financeiro. Proposta já cobrada: aproveita o que existe. */
 function createInstallments(db, clinic, c) {
   if (c.kind !== "paciente") return 0;
@@ -478,9 +486,8 @@ function createInstallments(db, clinic, c) {
   }
   const rest = c.total_cents - already;
   if (rest <= 0) return 0;
-  const n = c.installments;
-  const base = Math.floor(rest / n);
-  const first = rest - base * (n - 1);
+  const amounts = splitInstallments(rest, c.installments);
+  const n = amounts.length;
   const now = new Date().toISOString();
   const prof = c.proposal_id ? db.prepare("SELECT professional_id FROM proposals WHERE id = ?").get(c.proposal_id)?.professional_id || null : null;
   for (let i = 0; i < n; i++) {
@@ -495,7 +502,7 @@ function createInstallments(db, clinic, c) {
       prof,
       c.id,
       `${n > 1 ? `Parcela ${i + 1}/${n}` : "Pagamento"} · ${c.title} (${patient?.name || "Paciente"})`,
-      i === 0 ? first : base,
+      amounts[i],
       c.method,
       addMonths(c.first_due_date || c.starts_on, i),
       now,
@@ -506,7 +513,6 @@ function createInstallments(db, clinic, c) {
 
 export function createGestaoRouter(db) {
   ensureGestaoSchema(db);
-  ensurePrefeiturasSchema(db);
   const router = express.Router();
   router.use(createRequireAuth(db));
   router.use(createActiveClinicMiddleware(db));
@@ -584,7 +590,7 @@ export function createGestaoRouter(db) {
   const getContract = (req) => {
     const c = db.prepare("SELECT * FROM contracts WHERE id = ? AND clinic_id = ?").get(req.params.id, req.clinic.id);
     if (!c) throw fail(404, "Contrato não encontrado.", "NOT_FOUND");
-    // Recepção fecha contrato com paciente; convênio, prefeitura e empresa são da gestão.
+    // Recepção fecha contrato com paciente; convênio e empresa são da gestão.
     if (c.kind !== "paciente" && !hasAccess(req)) throw fail(403, "Contrato de convênio fica com a gestão.", "ROLE_FORBIDDEN");
     return c;
   };
@@ -690,27 +696,34 @@ export function createGestaoRouter(db) {
   router.post(
     "/contracts/:id/status",
     handle((req, res) => {
-      const c = getContract(req);
-      const next = clip(req.body?.status, 20);
-      if (!STATUSES.has(next) || next === "rascunho") throw fail(400, "Situação inválida.", "INVALID_STATUS");
-      const allowed = { rascunho: ["ativo", "cancelado"], ativo: ["encerrado", "cancelado"], encerrado: [], cancelado: [] };
-      if (!allowed[c.status].includes(next)) throw fail(409, "Não dá para mudar o contrato para essa situação.", "INVALID_TRANSITION");
+      const requested = clip(req.body?.status, 20);
+      if (!STATUSES.has(requested) || requested === "rascunho") throw fail(400, "Situação inválida.", "INVALID_STATUS");
       const now = new Date().toISOString();
-      let created = 0;
-      let cancelledInstallments = 0;
-      db.exec("BEGIN");
-      try {
-        db.prepare("UPDATE contracts SET status = ?, activated_at = COALESCE(activated_at, ?), updated_at = ? WHERE id = ?").run(next, next === "ativo" ? now : null, now, c.id);
-        if (next === "ativo") created = createInstallments(db, req.clinic, { ...c, status: next });
-        if (next === "cancelado") {
-          cancelledInstallments = Number(db.prepare("UPDATE transactions SET status = 'cancelled' WHERE contract_id = ? AND status = 'pending'").run(c.id).changes || 0);
+      const { next, created, cancelledInstallments, contractId } = withImmediateTx(db, () => {
+        const c = getContract(req);
+        const nextStatus = transition("contract", c.status, contractStatusToEvent(requested), {
+          message: "Não dá para mudar o contrato para essa situação.",
+        });
+        let createdCount = 0;
+        let cancelledCount = 0;
+        db.prepare("UPDATE contracts SET status = ?, activated_at = COALESCE(activated_at, ?), updated_at = ? WHERE id = ?").run(
+          nextStatus,
+          nextStatus === "ativo" ? now : null,
+          now,
+          c.id,
+        );
+        if (nextStatus === "ativo") createdCount = createInstallments(db, req.clinic, { ...c, status: nextStatus });
+        if (nextStatus === "cancelado") {
+          const pendings = db.prepare("SELECT id, status FROM transactions WHERE contract_id = ? AND status = 'pending'").all(c.id);
+          for (const p of pendings) {
+            const nextTx = transition("transaction", p.status, "cancel");
+            db.prepare("UPDATE transactions SET status = ? WHERE id = ?").run(nextTx, p.id);
+            cancelledCount += 1;
+          }
         }
-        db.exec("COMMIT");
-      } catch (err) {
-        db.exec("ROLLBACK");
-        throw err;
-      }
-      audit(db, req, `contract.${next}`, { meta: { contractId: c.id, installments: created, cancelledInstallments } });
+        return { next: nextStatus, created: createdCount, cancelledInstallments: cancelledCount, contractId: c.id };
+      });
+      audit(db, req, `contract.${next}`, { meta: { contractId, installments: created, cancelledInstallments } });
       return res.json({ contract: formatContract(db, getContract(req), { detail: true }), installmentsCreated: created, installmentsCancelled: cancelledInstallments });
     }),
   );
@@ -733,7 +746,12 @@ export function createGestaoRouter(db) {
       const c = getContract(req);
       const t = db.prepare("SELECT * FROM transactions WHERE id = ? AND contract_id = ? AND clinic_id = ?").get(req.params.txId, c.id, req.clinic.id);
       if (!t) throw fail(404, "Parcela não encontrada.", "NOT_FOUND");
-      if (t.status !== "pending") throw fail(409, t.status === "paid" ? "Essa parcela já foi recebida." : "Parcela cancelada.", "NOT_PENDING");
+      if (t.status !== "pending") {
+        transition("transaction", t.status, "pay", {
+          message: t.status === "paid" ? "Essa parcela já foi recebida." : "Parcela cancelada.",
+          code: "NOT_PENDING",
+        });
+      }
       const clinic = db.prepare("SELECT * FROM clinics WHERE id = ?").get(req.clinic.id);
       if (!clinic.pix_key || !clinic.pix_key.trim()) throw fail(400, "A clínica ainda não tem chave Pix. A gestão põe em Estúdio do site › Paleta & Pix.", "NO_PIX_KEY");
       const txid = t.pix_txid || makePixTxid("CT");
@@ -746,7 +764,17 @@ export function createGestaoRouter(db) {
         txid,
         description: `Contrato ${c.number}`,
       });
-      db.prepare("UPDATE transactions SET pix_txid = ?, pix_payload = ?, method = 'pix' WHERE id = ?").run(pix.txid, pix.payload, t.id);
+      withImmediateTx(db, () => {
+        const freshTx = db.prepare("SELECT * FROM transactions WHERE id = ? AND contract_id = ? AND clinic_id = ?").get(req.params.txId, c.id, req.clinic.id);
+        if (!freshTx) throw fail(404, "Parcela não encontrada.", "NOT_FOUND");
+        if (freshTx.status !== "pending") {
+          transition("transaction", freshTx.status, "pay", {
+            message: freshTx.status === "paid" ? "Essa parcela já foi recebida." : "Parcela cancelada.",
+            code: "NOT_PENDING",
+          });
+        }
+        db.prepare("UPDATE transactions SET pix_txid = ?, pix_payload = ?, method = 'pix' WHERE id = ?").run(pix.txid, pix.payload, freshTx.id);
+      });
       const patient = c.patient_id ? db.prepare("SELECT name, phone FROM patients WHERE id = ? AND clinic_id = ?").get(c.patient_id, req.clinic.id) : null;
       const valor = brl(t.amount_cents);
       const venc = t.due_date ? t.due_date.split("-").reverse().join("/") : "";
@@ -763,12 +791,23 @@ export function createGestaoRouter(db) {
     "/contracts/:id/parcelas/:txId/recebido",
     handle((req, res) => {
       const c = getContract(req);
-      const t = db.prepare("SELECT * FROM transactions WHERE id = ? AND contract_id = ? AND clinic_id = ?").get(req.params.txId, c.id, req.clinic.id);
-      if (!t) throw fail(404, "Parcela não encontrada.", "NOT_FOUND");
-      if (t.status !== "pending") throw fail(409, "Essa parcela não está a receber.", "NOT_PENDING");
-      const metodo = ["pix", "dinheiro", "cartao_credito", "cartao_debito", "transferencia"].includes(String(req.body?.method)) ? String(req.body.method) : t.method || "pix";
-      db.prepare("UPDATE transactions SET status = 'paid', method = ?, paid_at = ? WHERE id = ?").run(metodo, new Date().toISOString(), t.id);
-      audit(db, req, "contract.installment_paid", { meta: { contractId: c.id, transactionId: t.id, method: metodo } });
+      withImmediateTx(db, () => {
+        const freshC = getContract(req);
+        if (freshC.status === "cancelado") {
+          transition("contract", freshC.status, "close", {
+            message: "Não é possível receber parcela de contrato cancelado.",
+          });
+        }
+        const t = db.prepare("SELECT * FROM transactions WHERE id = ? AND contract_id = ? AND clinic_id = ?").get(req.params.txId, freshC.id, req.clinic.id);
+        if (!t) throw fail(404, "Parcela não encontrada.", "NOT_FOUND");
+        const nextTxStatus = transition("transaction", t.status, "pay", {
+          message: "Essa parcela não está a receber.",
+          code: "NOT_PENDING",
+        });
+        const metodo = ["pix", "dinheiro", "cartao_credito", "cartao_debito", "transferencia"].includes(String(req.body?.method)) ? String(req.body.method) : t.method || "pix";
+        db.prepare("UPDATE transactions SET status = ?, method = ?, paid_at = ? WHERE id = ?").run(nextTxStatus, metodo, new Date().toISOString(), t.id);
+        audit(db, req, "contract.installment_paid", { meta: { contractId: freshC.id, transactionId: t.id, method: metodo } });
+      });
       return res.json({ contract: formatContract(db, getContract(req), { detail: true }) });
     }),
   );
@@ -777,22 +816,25 @@ export function createGestaoRouter(db) {
   router.post(
     "/contracts/:id/bill",
     handle((req, res) => {
-      const c = getContract(req);
-      if (c.kind !== "convenio") throw fail(400, "Só contrato de convênio tem cobrança do mês.", "NOT_CONVENIO");
-      if (c.status !== "ativo" && c.status !== "encerrado") throw fail(409, "Ative o contrato antes de cobrar.", "CONTRACT_NOT_ACTIVE");
       const month = validMonth(req.body?.month);
       if (!month) throw fail(400, "Escolha o mês.", "INVALID_MONTH");
-      const p = production(db, c, month);
-      if (p.charge) throw fail(409, "A cobrança deste mês já foi lançada.", "ALREADY_BILLED");
-      if (p.billableCents <= 0) throw fail(400, "Nenhum atendimento concluído neste mês para cobrar.", "NOTHING_TO_BILL");
-      const due = `${addMonths(`${month}-01`, 1).slice(0, 7)}-${String(c.billing_day).padStart(2, "0")}`;
-      const id = makeId("tx");
-      db.prepare(`
-        INSERT INTO transactions (id, clinic_id, contract_id, type, category, description, amount_cents, method, status, due_date, created_at)
-        VALUES (?, ?, ?, 'income', 'convenio', ?, ?, 'transferencia', 'pending', ?, ?)
-      `).run(id, req.clinic.id, c.id, `${c.client_name} · produção de ${monthLabel(month)} (${p.completed} atend.)`, p.billableCents, due, new Date().toISOString());
-      audit(db, req, "contract.billed", { meta: { contractId: c.id, month, amountCents: p.billableCents } });
-      return res.status(201).json({ contract: formatContract(db, c, { month, detail: true }), transactionId: id, amountCents: p.billableCents, dueDate: due, label: brl(p.billableCents) });
+      const billed = withImmediateTx(db, () => {
+        const c = getContract(req);
+        if (c.kind !== "convenio") throw fail(400, "Só contrato de convênio tem cobrança do mês.", "NOT_CONVENIO");
+        if (c.status !== "ativo" && c.status !== "encerrado") throw fail(409, "Ative o contrato antes de cobrar.", "CONTRACT_NOT_ACTIVE");
+        const p = production(db, c, month);
+        if (p.charge) throw fail(409, "A cobrança deste mês já foi lançada.", "ALREADY_BILLED");
+        if (p.billableCents <= 0) throw fail(400, "Nenhum atendimento concluído neste mês para cobrar.", "NOTHING_TO_BILL");
+        const due = `${addMonths(`${month}-01`, 1).slice(0, 7)}-${String(c.billing_day).padStart(2, "0")}`;
+        const id = makeId("tx");
+        db.prepare(`
+          INSERT INTO transactions (id, clinic_id, contract_id, type, category, description, amount_cents, method, status, due_date, created_at)
+          VALUES (?, ?, ?, 'income', 'convenio', ?, ?, 'transferencia', 'pending', ?, ?)
+        `).run(id, req.clinic.id, c.id, `${c.client_name} · produção de ${monthLabel(month)} (${p.completed} atend.)`, p.billableCents, due, new Date().toISOString());
+        return { c, p, id, due };
+      });
+      audit(db, req, "contract.billed", { meta: { contractId: billed.c.id, month, amountCents: billed.p.billableCents } });
+      return res.status(201).json({ contract: formatContract(db, billed.c, { month, detail: true }), transactionId: billed.id, amountCents: billed.p.billableCents, dueDate: billed.due, label: brl(billed.p.billableCents) });
     }),
   );
 
@@ -803,9 +845,6 @@ export function createGestaoRouter(db) {
       const a = db.prepare("SELECT id, service_id, starts_at FROM appointments WHERE id = ? AND clinic_id = ?").get(req.params.id, req.clinic.id);
       if (!a) throw fail(404, "Atendimento não encontrado.", "NOT_FOUND");
       const cid = req.body?.contractId ? clip(req.body.contractId, 80) : null;
-      // Nº da autorização/guia da prefeitura (vai no BPA-I, até 13 caracteres).
-      const autorizacao = req.body?.susAutorizacao !== undefined ? String(req.body.susAutorizacao || "").toUpperCase().replace(/[^0-9A-Z]/g, "") : undefined;
-      if (autorizacao !== undefined && autorizacao.length > 13) throw fail(400, "Nº da autorização: até 13 letras ou números.", "INVALID_AUTH");
       let name = "Particular";
       if (cid) {
         const c = db.prepare("SELECT id, client_name, status, starts_on, ends_on FROM contracts WHERE id = ? AND clinic_id = ? AND kind = 'convenio'").get(cid, req.clinic.id);
@@ -815,9 +854,7 @@ export function createGestaoRouter(db) {
         name = c.client_name;
       }
       db.prepare("UPDATE appointments SET contract_id = ?, updated_at = ? WHERE id = ?").run(cid, new Date().toISOString(), a.id);
-      if (autorizacao !== undefined) db.prepare("UPDATE appointments SET sus_autorizacao = ? WHERE id = ?").run(cid ? autorizacao : "", a.id);
-      const after = db.prepare("SELECT sus_autorizacao FROM appointments WHERE id = ?").get(a.id);
-      return res.json({ appointmentId: a.id, contractId: cid, payerName: name, susAutorizacao: after?.sus_autorizacao || "" });
+      return res.json({ appointmentId: a.id, contractId: cid, payerName: name });
     }),
   );
 
