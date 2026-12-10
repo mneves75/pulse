@@ -16,9 +16,14 @@ import { AdminShell, type AdminShellBadges } from "./components/AdminShell";
 import { AuthGate } from "./components/AuthGate";
 import { SessionLockOverlay } from "./components/SessionLockOverlay";
 import { PulsoLogo } from "./components/PulsoLogo";
-import { PrimeiroAcesso } from "./components/PrimeiroAcesso";
 import type { PrimeiroAcesso as PrimeiroAcessoStatus } from "./lib/api";
-import { ClinicLandingPage } from "./pages/ClinicLandingPage";
+
+const PrimeiroAcesso = lazy(() =>
+  import("./components/PrimeiroAcesso").then((m) => ({ default: m.PrimeiroAcesso })),
+);
+const ClinicLandingPage = lazy(() =>
+  import("./pages/ClinicLandingPage").then((m) => ({ default: m.ClinicLandingPage })),
+);
 
 const ConfirmPage = lazy(() =>
   import("./pages/ConfirmPage").then((m) => ({ default: m.ConfirmPage })),
@@ -326,7 +331,11 @@ export const App: React.FC = () => {
   };
 
   if (route.kind === "landing") {
-    return <ClinicLandingPage slug={route.slug} />;
+    return (
+      <Suspense fallback={null}>
+        <ClinicLandingPage slug={route.slug} />
+      </Suspense>
+    );
   }
   if (route.kind === "confirm") {
     return (
@@ -497,15 +506,17 @@ export const App: React.FC = () => {
       )}
 
       {primeiroAcesso?.mostrar && (
-        <PrimeiroAcesso
-          status={primeiroAcesso}
-          onTrocarClinica={async (id) => {
-            await loadAdminState(id);
-            const me = await api.auth.me().catch(() => null);
-            if (me) setAuth(me);
-          }}
-          onFechar={fecharPrimeiroAcesso}
-        />
+        <Suspense fallback={null}>
+          <PrimeiroAcesso
+            status={primeiroAcesso}
+            onTrocarClinica={async (id) => {
+              await loadAdminState(id);
+              const me = await api.auth.me().catch(() => null);
+              if (me) setAuth(me);
+            }}
+            onFechar={fecharPrimeiroAcesso}
+          />
+        </Suspense>
       )}
     </AdminShell>
   );
