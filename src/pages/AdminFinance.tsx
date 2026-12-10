@@ -539,8 +539,6 @@ export const AdminFinance: React.FC<{
           </div>
         </div>
       )}
-        </>
-      )}
     </div>
   );
 };
