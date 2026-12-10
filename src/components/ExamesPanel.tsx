@@ -2,13 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { CircleCheck, FileUp, FlaskConical, Inbox, MessageSquareText, Paperclip, Plus, Send } from "lucide-react";
 import { api, type Exame } from "../lib/api";
 import type { Access } from "../lib/spaces";
-
-export const EXAME_STATUS_LABEL: Record<Exame["status"], string> = {
-  pedido: "Pedido",
-  chegou: "Chegou · aguardando avaliação",
-  avaliado: "Avaliado",
-  entregue: "Entregue",
-};
+import { EXAME_STATUS_LABEL, fileToBase64 } from "../lib/exames-utils";
 
 export const EXAMES_COMUNS = [
   "Radiografia panorâmica",
@@ -26,15 +20,6 @@ export const EXAMES_COMUNS = [
 function fmt(iso: string | null) {
   if (!iso) return "";
   return new Date(iso).toLocaleDateString("pt-BR", { day: "2-digit", month: "short" });
-}
-
-export function fileToBase64(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const r = new FileReader();
-    r.onload = () => resolve(String(r.result).split(",")[1] || "");
-    r.onerror = () => reject(new Error("Não deu para ler o arquivo."));
-    r.readAsDataURL(file);
-  });
 }
 
 /**

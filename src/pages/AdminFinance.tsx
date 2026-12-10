@@ -210,18 +210,24 @@ export const AdminFinance: React.FC<{
         </div>
       </div>
 
-      {painel && <FinancePainelView p={painel} repasseCents={summary?.totalPayoutCents} />}
-
-      {notice && (
-        <div className={`fin-notice is-${notice.tone}`} role={notice.tone === "err" ? "alert" : "status"}>
-          <span>{notice.text}</span>
-          <button type="button" className="btn btn-ghost btn-sm" onClick={() => setNotice(null)} aria-label="Fechar aviso">
-            ×
-          </button>
+      {loading && !painel && !summary ? (
+        <div className="panel" style={{ padding: 24, color: "var(--tinta-2)" }}>
+          Carregando financeiro...
         </div>
-      )}
+      ) : (
+        <>
+          {painel && <FinancePainelView p={painel} repasseCents={summary?.totalPayoutCents} />}
 
-      <div className="split-8-4">
+          {notice && (
+            <div className={`fin-notice is-${notice.tone}`} role={notice.tone === "err" ? "alert" : "status"}>
+              <span>{notice.text}</span>
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => setNotice(null)} aria-label="Fechar aviso">
+                ×
+              </button>
+            </div>
+          )}
+
+          <div className="split-8-4">
         <div style={{ display: "grid", gap: 14 }}>
           <form
             className="panel inline-form-grid fin-entry"
@@ -481,6 +487,8 @@ export const AdminFinance: React.FC<{
         </aside>
         </div>
       </div>
+        </>
+      )}
 
       {baixaTx && (
         <ReceberComo

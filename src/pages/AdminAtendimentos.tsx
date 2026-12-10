@@ -36,7 +36,7 @@ import { navigate, useRoute } from "../lib/router";
 import { nomeDaForma } from "../lib/pagamento";
 import { SPACES, canSeeClinical, type Access } from "../lib/spaces";
 import { ClinicStat } from "../components/ClinicStat";
-import { EXAME_STATUS_LABEL } from "../components/ExamesPanel";
+import { EXAME_STATUS_LABEL } from "../lib/exames-utils";
 
 const PatientDrawer360 = lazy(() =>
   import("../components/PatientDrawer360").then((m) => ({ default: m.PatientDrawer360 })),

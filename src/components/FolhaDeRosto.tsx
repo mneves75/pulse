@@ -5,7 +5,7 @@ import { ClinicIcon } from "./ClinicStat";
 import { api, type Exame } from "../lib/api";
 import { hasOdontoContent, type OdontoData } from "../lib/especialidades";
 import { SpecialtySummary } from "./especialidades/SpecialtySummary";
-import { EXAME_STATUS_LABEL } from "./ExamesPanel";
+import { EXAME_STATUS_LABEL } from "../lib/exames-utils";
 
 export interface FolhaNote {
   id: string;
