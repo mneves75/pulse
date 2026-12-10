@@ -1250,7 +1250,7 @@ export function getActiveBreakGlass(db, clinicId, userId, patientId) {
   );
 }
 
-/** Verifica se o profissional já tem consulta ou evolução vinculada ao paciente. */
+/** Verifica se o profissional já tem consulta ou evolução regular (sem break-glass) vinculada ao paciente. */
 export function professionalCanAccessPatient(db, clinicId, professionalId, patientId) {
   if (!professionalId || !patientId) return false;
   const hasAppt = db
@@ -1258,7 +1258,7 @@ export function professionalCanAccessPatient(db, clinicId, professionalId, patie
     .get(clinicId, professionalId, patientId);
   if (hasAppt) return true;
   const hasNote = db
-    .prepare("SELECT 1 FROM clinical_notes WHERE clinic_id = ? AND professional_id = ? AND patient_id = ? LIMIT 1")
+    .prepare("SELECT 1 FROM clinical_notes WHERE clinic_id = ? AND professional_id = ? AND patient_id = ? AND COALESCE(via_break_glass, 0) = 0 LIMIT 1")
     .get(clinicId, professionalId, patientId);
   return Boolean(hasNote);
 }
@@ -1267,7 +1267,7 @@ export function professionalCanAccessPatient(db, clinicId, professionalId, patie
  * Garante a política de carteira `own` + break-glass auditado em qualquer rota clínica por paciente.
  * Retorna `true` se permitido; se negado, responde HTTP 403 e retorna `false`.
  */
-export function enforcePatientScope(db, req, res, patientId, { professionalId = req.professionalId, auditDeny = true, auditBreakGlass = false } = {}) {
+export function enforcePatientScope(db, req, res, patientId, { professionalId = req.professionalId, auditDeny = true, auditBreakGlass = true } = {}) {
   if (!isRestrictedToOwnProfessional(req) || !patientId) return true;
   const clinicId = req.clinic?.id;
   if (professionalCanAccessPatient(db, clinicId, professionalId, patientId)) return true;
@@ -1278,7 +1278,7 @@ export function enforcePatientScope(db, req, res, patientId, { professionalId = 
         userId: req.user?.id,
         clinicId,
         status: 200,
-        meta: { patientId, breakGlassId: bg.id, expiresAt: bg.expires_at },
+        meta: { patientId, breakGlassId: bg.id, expiresAt: bg.expires_at, path: req.path, method: req.method },
       });
     }
     return true;

@@ -303,6 +303,18 @@ export function createFilaRouter(db, { requireAuth, activeClinic, examesDir, ai 
     res.status(403).json({ error: msg, code: "ROLE_FORBIDDEN" });
   const who = (req) => req.user?.name || req.user?.email || "equipe";
 
+  const enforceQueueApptScope = (req, res, appt) => {
+    if (!isRestrictedToOwnProfessional(req)) return true;
+    if (appt.professional_id && appt.professional_id === req.professionalId) return true;
+    if (appt.patient_id) return enforcePatientScope(db, req, res, appt.patient_id);
+    res.status(403).json({
+      error: "Paciente fora da sua carteira profissional. Utilize o acesso emergencial (break-glass) com justificativa auditada se necessário.",
+      code: "PROFESSIONAL_SCOPE_RESTRICTED",
+      breakGlassAvailable: false,
+    });
+    return false;
+  };
+
   function getAppt(req) {
     return db.prepare("SELECT * FROM appointments WHERE id = ? AND clinic_id = ? AND kind != 'block' LIMIT 1").get(req.params.id, req.clinic.id);
   }
@@ -327,6 +339,15 @@ export function createFilaRouter(db, { requireAuth, activeClinic, examesDir, ai 
     let rows = db
       .prepare(`${FILA_SELECT} WHERE a.clinic_id = ? AND a.kind != 'block' AND a.status != 'cancelled' AND substr(a.starts_at, 1, 10) = ? ORDER BY a.starts_at ASC`)
       .all(req.clinic.id, date);
+    if (isRestrictedToOwnProfessional(req)) {
+      rows = rows.filter(
+        (r) =>
+          r.professional_id === req.professionalId ||
+          (r.patient_id &&
+            (professionalCanAccessPatient(db, req.clinic.id, req.professionalId, r.patient_id) ||
+              getActiveBreakGlass(db, req.clinic.id, req.user?.id, r.patient_id))),
+      );
+    }
     if (req.query.mine === "1" && req.professionalId) rows = rows.filter((r) => r.professional_id === req.professionalId);
     const items = rows.map((r) => formatFila(r, req));
     // Quem esta na clinica vem primeiro, por ordem de chegada.
@@ -475,6 +496,9 @@ export function createFilaRouter(db, { requireAuth, activeClinic, examesDir, ai 
 
   router.post("/fila/:id/chamar", (req, res) => {
     if (!hasAccess(req, "enfermagem", "profissional")) return deny(res);
+    const appt = getAppt(req);
+    if (!appt) return res.status(404).json({ error: "Atendimento não encontrado.", code: "NOT_FOUND" });
+    if (!enforceQueueApptScope(req, res, appt)) return;
     const ts = nowIso();
     const resTx = withImmediateTx(db, () => {
       const a = getAppt(req);
@@ -501,6 +525,9 @@ export function createFilaRouter(db, { requireAuth, activeClinic, examesDir, ai 
 
   router.post("/fila/:id/iniciar", (req, res) => {
     if (!hasAccess(req, "enfermagem", "profissional")) return deny(res);
+    const appt = getAppt(req);
+    if (!appt) return res.status(404).json({ error: "Atendimento não encontrado.", code: "NOT_FOUND" });
+    if (!enforceQueueApptScope(req, res, appt)) return;
     const ts = nowIso();
     const resTx = withImmediateTx(db, () => {
       const a = getAppt(req);
@@ -525,6 +552,9 @@ export function createFilaRouter(db, { requireAuth, activeClinic, examesDir, ai 
   /** Desfecho: o profissional encerra e a recepcao recebe as tarefas. */
   router.post("/fila/:id/finalizar", (req, res) => {
     if (!hasAccess(req, "profissional", "enfermagem")) return deny(res);
+    const appt = getAppt(req);
+    if (!appt) return res.status(404).json({ error: "Atendimento não encontrado.", code: "NOT_FOUND" });
+    if (!enforceQueueApptScope(req, res, appt)) return;
     const body = req.body || {};
     const tipo = ["liberar", "retorno", "encaminhar"].includes(body.tipo) ? body.tipo : "liberar";
     const retornoDias = tipo === "retorno" ? Math.max(1, Math.min(365, Math.round(Number(body.retornoDias) || 30))) : null;
@@ -801,6 +831,14 @@ export function createFilaRouter(db, { requireAuth, activeClinic, examesDir, ai 
       if (!enforcePatientScope(db, req, res, pid)) return;
       where.push("e.patient_id = ?");
       args.push(pid);
+    } else if (isRestrictedToOwnProfessional(req)) {
+      where.push(`(
+        e.patient_id IS NULL
+        OR EXISTS (SELECT 1 FROM appointments a WHERE a.clinic_id = e.clinic_id AND a.patient_id = e.patient_id AND a.professional_id = ?)
+        OR EXISTS (SELECT 1 FROM clinical_notes n WHERE n.clinic_id = e.clinic_id AND n.patient_id = e.patient_id AND n.professional_id = ? AND COALESCE(n.via_break_glass, 0) = 0)
+        OR EXISTS (SELECT 1 FROM break_glass_access bg WHERE bg.clinic_id = e.clinic_id AND bg.user_id = ? AND bg.patient_id = e.patient_id AND bg.expires_at > ?)
+      )`);
+      args.push(req.professionalId || "", req.professionalId || "", req.user?.id || "", new Date().toISOString());
     }
     if (EXAM_STATUSES.includes(String(req.query.status))) {
       where.push("e.status = ?");
@@ -808,15 +846,7 @@ export function createFilaRouter(db, { requireAuth, activeClinic, examesDir, ai 
     } else if (req.query.open === "1") {
       where.push("e.status != 'entregue'");
     }
-    let rows = db.prepare(`${EXAM_SELECT} WHERE ${where.join(" AND ")} ORDER BY e.requested_at DESC LIMIT 300`).all(...args);
-    if (!req.query.patientId && isRestrictedToOwnProfessional(req)) {
-      rows = rows.filter(
-        (e) =>
-          !e.patient_id ||
-          professionalCanAccessPatient(db, req.clinic.id, req.professionalId, e.patient_id) ||
-          getActiveBreakGlass(db, req.clinic.id, req.user?.id, e.patient_id),
-      );
-    }
+    const rows = db.prepare(`${EXAM_SELECT} WHERE ${where.join(" AND ")} ORDER BY e.requested_at DESC LIMIT 300`).all(...args);
     return res.json({ exams: rows.map((e) => formatExam(e, req)) });
   });
 

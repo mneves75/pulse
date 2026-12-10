@@ -172,7 +172,7 @@ test("Fase 3 — Escopo de visibilidade profissional (own) + break-glass auditad
   });
   assert.equal(denyVis.status, 403);
 
-  // Cria paciente isolado sem vínculo com a dentista
+  // Cria paciente isolado sem vínculo com a dentista + proposta + atendimento na fila do dia + paciente para break-glass expirado
   const created = await httpJson("/api/admin/patients", {
     method: "POST",
     headers: G,
@@ -180,6 +180,60 @@ test("Fase 3 — Escopo de visibilidade profissional (own) + break-glass auditad
   });
   assert.equal(created.status, 201, created.text);
   const patId = created.json.patient.id;
+
+  const createdDraftBg = await httpJson("/api/admin/patients", {
+    method: "POST",
+    headers: G,
+    body: JSON.stringify({ name: "Paciente Rascunho Expirado", phone: "11999110044" }),
+  });
+  assert.equal(createdDraftBg.status, 201, createdDraftBg.text);
+  const patDraftBg = createdDraftBg.json.patient.id;
+
+  const propRes = await httpJson(`/api/admin/patients/${patId}/proposals`, {
+    method: "POST",
+    headers: G,
+    body: JSON.stringify({ title: "Plano Escopo", items: [{ name: "Profilaxia", qty: 1, unitCents: 25000 }] }),
+  });
+  assert.equal(propRes.status, 201, propRes.text);
+  const propId = propRes.json.proposal.id;
+
+  const outroProf = db.prepare("SELECT id FROM professionals WHERE clinic_id = ? AND id != ? LIMIT 1").get(clinicA.id, profId);
+  assert.ok(outroProf?.id, "clinica precisa de outro profissional para testar fila");
+  const queueRes = await httpJson("/api/admin/fila", {
+    method: "POST",
+    headers: G,
+    body: JSON.stringify({ patientId: patId, professionalId: outroProf.id, queixa: "Dor isolada" }),
+  });
+  assert.equal(queueRes.status, 201, queueRes.text);
+  const queueAptId = queueRes.json.item.id;
+
+  // Garante paciente na carteira própria da dentista + exames para provar que SQL filtra antes do LIMIT 300
+  const ownPatRes = await httpJson("/api/admin/patients", {
+    method: "POST",
+    headers: G,
+    body: JSON.stringify({ name: "Paciente Da Dentista", phone: "11999110055" }),
+  });
+  assert.equal(ownPatRes.status, 201, ownPatRes.text);
+  const ownPatId = ownPatRes.json.patient.id;
+  const ownApptId = `apt_own_scope_${Date.now()}`;
+  const ownExamId = `exm_own_scope_${Date.now()}`;
+  const dummyExamIds = [];
+  db.prepare(`
+    INSERT INTO appointments (id, clinic_id, patient_id, professional_id, kind, title, starts_at, ends_at, duration_min, status, created_at, updated_at)
+    VALUES (?, ?, ?, ?, 'consultation', 'Consulta Carteira', '2026-12-01T10:00:00-03:00', '2026-12-01T10:30:00-03:00', 30, 'completed', '2026-12-01T10:00:00Z', '2026-12-01T10:00:00Z')
+  `).run(ownApptId, clinicA.id, ownPatId, profId);
+  db.prepare(`
+    INSERT INTO exames (id, clinic_id, patient_id, appointment_id, name, status, requested_by, requested_at)
+    VALUES (?, ?, ?, ?, 'Radiografia Panorâmica Própria', 'pedido', 'Dra. Escopo Teste', '2020-01-01T10:00:00Z')
+  `).run(ownExamId, clinicA.id, ownPatId, ownApptId);
+  for (let i = 0; i < 305; i++) {
+    const dId = `exm_dummy_scope_${Date.now()}_${i}`;
+    dummyExamIds.push(dId);
+    db.prepare(`
+      INSERT INTO exames (id, clinic_id, patient_id, name, status, requested_by, requested_at)
+      VALUES (?, ?, ?, ?, 'pedido', 'Gestão', ?)
+    `).run(dId, clinicA.id, patId, `Exame Outro ${i}`, new Date(Date.now() + i * 1000).toISOString());
+  }
 
   // Gestão ativa escopo estrito por profissional
   const setOwn = await httpJson("/api/admin/clinic/visibility", {
@@ -191,14 +245,25 @@ test("Fase 3 — Escopo de visibilidade profissional (own) + break-glass auditad
   assert.equal(setOwn.json.professionalScope, "own");
 
   try {
-    // Dentista não lista nem abre paciente ou rotas clínicas fora da sua carteira
+    // Dentista não lista nem abre paciente, fila, proposta ou rotas clínicas fora da sua carteira
     const listOwn = await httpJson("/api/admin/patients", { headers: P });
     assert.equal(listOwn.status, 200);
     assert.ok(!(listOwn.json.patients || []).some((p) => p.id === patId), "paciente sem vínculo não deve aparecer");
 
+    const filaWithoutMine = await httpJson("/api/admin/fila", { headers: P });
+    assert.equal(filaWithoutMine.status, 200);
+    assert.ok(!(filaWithoutMine.json.items || []).some((item) => item.id === queueAptId), "fila sem mine=1 não pode vazar paciente de outro profissional");
+
+    // Filtro own em /exames deve ocorrer no SQL antes do LIMIT 300
+    const ownExams = await httpJson("/api/admin/exames", { headers: P });
+    assert.equal(ownExams.status, 200);
+    assert.ok((ownExams.json.exams || []).some((ex) => ex.id === ownExamId), "exame da própria carteira não pode sumir atrás de LIMIT 300");
+
     for (const [method, url, body] of [
       ["GET", `/api/admin/patients/${patId}`],
       ["PATCH", `/api/admin/patients/${patId}`, { email: "bloqueado@teste.com" }],
+      ["POST", `/api/admin/fila/${queueAptId}/chamar`, {}],
+      ["PATCH", `/api/admin/proposals/${propId}`, { status: "viewed" }],
       ["GET", `/api/admin/exames?patientId=${patId}`],
       ["GET", `/api/admin/anexos?patientId=${patId}`],
       ["GET", `/api/admin/patients/${patId}/problemas`],
@@ -223,7 +288,7 @@ test("Fase 3 — Escopo de visibilidade profissional (own) + break-glass auditad
     });
     assert.equal(shortReason.status, 400);
 
-    // Break-glass válido libera leitura e escrita clínica temporária e grava auditoria
+    // Break-glass válido libera leitura e escrita clínica temporária e grava auditoria com path
     const bg = await httpJson(`/api/admin/patients/${patId}/break-glass`, {
       method: "POST",
       headers: P,
@@ -238,6 +303,7 @@ test("Fase 3 — Escopo de visibilidade profissional (own) + break-glass auditad
     assert.equal((await httpJson(`/api/admin/exames?patientId=${patId}`, { headers: P })).status, 200);
     assert.equal((await httpJson(`/api/admin/anexos?patientId=${patId}`, { headers: P })).status, 200);
     assert.equal((await httpJson(`/api/admin/patients/${patId}/problemas`, { headers: P })).status, 200);
+    assert.equal((await httpJson(`/api/admin/proposals/${propId}`, { method: "PATCH", headers: P, body: JSON.stringify({ status: "viewed" }) })).status, 200);
     assert.equal(
       (await httpJson(`/api/admin/patients/${patId}/allergies`, {
         method: "POST",
@@ -255,6 +321,36 @@ test("Fase 3 — Escopo de visibilidade profissional (own) + break-glass auditad
       201,
     );
 
+    const bgAuditMeta = db
+      .prepare("SELECT meta_json FROM audit_log WHERE action = 'patient.read_break_glass' ORDER BY rowid DESC LIMIT 10")
+      .all()
+      .map((r) => String(r.meta_json || ""));
+    assert.ok(bgAuditMeta.some((m) => m.includes("/exames")), "acesso via break-glass em rotas clínicas deve ser auditado com path");
+
+    // Evolução (inclusive rascunho) criada sob break-glass não vira acesso permanente após expiração
+    const bgDraft = await httpJson(`/api/admin/patients/${patDraftBg}/break-glass`, {
+      method: "POST",
+      headers: P,
+      body: JSON.stringify({ reason: "Atendimento de intercorrência para validar expiração do acesso", durationHours: 1 }),
+    });
+    assert.equal(bgDraft.status, 201, bgDraft.text);
+    const draftViaBg = await httpJson(`/api/admin/patients/${patDraftBg}/notes`, {
+      method: "POST",
+      headers: P,
+      body: JSON.stringify({ status: "draft", content: "Avaliação emergencial provisória" }),
+    });
+    assert.equal(draftViaBg.status, 201, draftViaBg.text);
+    assert.equal(
+      db.prepare("SELECT via_break_glass FROM clinical_notes WHERE id = ?").get(draftViaBg.json.note.id).via_break_glass,
+      1,
+    );
+    db.prepare("UPDATE break_glass_access SET expires_at = '2020-01-01T00:00:00.000Z' WHERE patient_id = ?").run(patDraftBg);
+    const deniedAfterExpiry = await httpJson(`/api/admin/patients/${patDraftBg}`, { headers: P });
+    assert.equal(deniedAfterExpiry.status, 403);
+    assert.equal(deniedAfterExpiry.json.code, "PROFESSIONAL_SCOPE_RESTRICTED");
+    const listAfterExpiry = await httpJson("/api/admin/patients", { headers: P });
+    assert.ok(!(listAfterExpiry.json.patients || []).some((p) => p.id === patDraftBg), "paciente com nota via break-glass expirado não pode permanecer na carteira");
+
     const auditActions = db
       .prepare("SELECT action FROM audit_log WHERE action IN ('clinic.visibility.updated', 'patient.read_denied_scope', 'patient.break_glass', 'patient.read_break_glass')")
       .all()
@@ -263,6 +359,9 @@ test("Fase 3 — Escopo de visibilidade profissional (own) + break-glass auditad
       assert.ok(auditActions.includes(act), `auditoria sem ${act}`);
     }
   } finally {
+    for (const dId of dummyExamIds) {
+      db.prepare("DELETE FROM exames WHERE id = ?").run(dId);
+    }
     await httpJson("/api/admin/clinic/visibility", {
       method: "PATCH",
       headers: G,

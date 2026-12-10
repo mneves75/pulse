@@ -222,6 +222,16 @@ test("Segurança/agendamento público: quem sabe o telefone não lê nem troca a
   });
   const bookApt = db.prepare("SELECT patient_id FROM appointments WHERE id = ?").get(book.json.appointment.id);
   assert.notEqual(bookApt.patient_id, pac.id, "agendamento público não vincula ficha existente pelo telefone");
+  assert.equal(db.prepare("SELECT source FROM patients WHERE id = ?").get(bookApt.patient_id).source, "public_booking");
+  // Agendamento interno pelo telefone continua vinculando à ficha principal e não à provisória do site.
+  const livreAdmin = slots.json.slots.filter((x) => x.available !== false).at(-2);
+  const admBook = await httpJson("/api/admin/appointments", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Cookie: adminCookie },
+    body: JSON.stringify({ serviceId: svc.id, professionalId: prof.id, startsAt: livreAdmin.startsAt, patientName: "Qualquer", patientPhone: pac.phone }),
+  });
+  assert.equal(admBook.status, 201, JSON.stringify(admBook.json));
+  assert.equal(admBook.json.appointment.patientId, pac.id, "agenda interna deve ignorar ficha public_booking ao buscar telefone");
   // Nem /confirm nem /triage vazam dados da ficha existente com o mesmo telefone.
   const cfm = await httpJson(`/api/public/confirm/${book.json.appointment.confirmToken}`);
   assert.equal(cfm.status, 200);
@@ -233,7 +243,7 @@ test("Segurança/agendamento público: quem sabe o telefone não lê nem troca a
   for (const segredo of ["Dipirona", "Losartana", "111.111.111-11", "Maria", "Original", "O+"]) {
     assert.ok(!dump.includes(segredo), `triagem vazou ${segredo}`);
   }
-  // Formulário vazio não apaga; alergia nova soma apenas na ficha isolada da própria reserva.
+  // Formulário vazio não apaga; alergia nova soma apenas na ficha isolada; excesso > 2000 retorna 400 sem truncar silenciosamente.
   await httpJson(`/api/public/triage/${tok}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -244,6 +254,13 @@ test("Segurança/agendamento público: quem sabe o telefone não lê nem troca a
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ chiefComplaint: "Dor de cabeça", allergies: "Dipirona", medications: "", consentLgpd: true }),
   });
+  const tooLong = await httpJson(`/api/public/triage/${tok}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ chiefComplaint: "Dor de cabeça", allergies: "A".repeat(2005), medications: "", consentLgpd: true }),
+  });
+  assert.equal(tooLong.status, 400);
+  assert.equal(tooLong.json.code, "TRIAGE_TEXT_TOO_LONG");
   const fichaOriginalDepois = { ...db.prepare("SELECT allergies, medications, cpf, blood_type FROM patients WHERE id = ?").get(pac.id) };
   assert.deepEqual(fichaOriginalDepois, { allergies: "Dipirona", medications: "Losartana", cpf: "111.111.111-11", blood_type: "O+" });
   const fichaReserva = db.prepare("SELECT allergies, medications FROM patients WHERE id = ?").get(bookApt.patient_id);

@@ -535,7 +535,7 @@ function criarLimiteFalhasToken() {
   });
   return (req, res, next) => {
     const normPath = normalizePublicPath(req.path);
-    if (String(req.method || "").toUpperCase() !== "GET" || !ROTAS_TOKEN_GET.test(normPath)) return next();
+    if (!["GET", "HEAD"].includes(String(req.method || "").toUpperCase()) || !ROTAS_TOKEN_GET.test(normPath)) return next();
     const ipKey = getRateLimitIpKey(req);
     const gate = failLimiter.check(ipKey);
     if (!gate.allowed) return sendPublicRateLimit(res, gate.retryAfterSec);
@@ -806,7 +806,7 @@ export function createPublicRouter(db) {
             id, clinic_id, name, phone, email, cpf, birth_date, stage,
             estimated_value_cents, source, utm_source, utm_campaign,
             chief_complaint, stage_history_json, created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, 'scheduled', ?, 'site', ?, ?, ?, ?, ?, ?)
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, 'scheduled', ?, 'public_booking', ?, ?, ?, ?, ?, ?)
         `).run(
           patientId,
           clinic.id,
@@ -1259,7 +1259,7 @@ export function createPublicRouter(db) {
     if (!n || /^(nenhum|nenhuma|nega|não|nao)\.?$/i.test(n)) return a || n;
     if (!a || /^(nenhum|nenhuma|nega|não|nao)\.?$/i.test(a)) return n;
     if (a.toLowerCase().includes(n.toLowerCase())) return a;
-    return `${a}; ${n}`.slice(0, 2000);
+    return `${a}; ${n}`;
   };
 
   router.get("/triage/:token", (req, res) => {
@@ -1364,6 +1364,15 @@ export function createPublicRouter(db) {
       submittedAt: new Date().toISOString(),
     };
 
+    const nextAllergies = row.patient_id ? somarTexto(row.patient_allergies, allergies) : "";
+    const nextMedications = row.patient_id ? somarTexto(row.patient_medications, medications) : "";
+    if (nextAllergies.length > 2000 || nextMedications.length > 2000) {
+      return res.status(400).json({
+        error: "Lista de alergias ou medicações excedeu o limite de 2.000 caracteres. Informe o restante diretamente à equipe na consulta.",
+        code: "TRIAGE_TEXT_TOO_LONG",
+      });
+    }
+
     const nowIso = new Date().toISOString();
 
     db.exec("BEGIN");
@@ -1391,8 +1400,8 @@ export function createPublicRouter(db) {
           WHERE id = ?
         `).run(
           chiefComplaint,
-          somarTexto(row.patient_allergies, allergies),
-          somarTexto(row.patient_medications, medications),
+          nextAllergies,
+          nextMedications,
           bloodType,
           safeTriageCpf,
           safeTriageCpf,

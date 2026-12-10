@@ -1526,7 +1526,7 @@ export function createAdminRouter(db) {
           const pPhone = normalizePhoneDigits(body.patientPhone || "");
           const pEmail = String(body.patientEmail || "").trim().toLowerCase();
           const existing = db
-            .prepare("SELECT * FROM patients WHERE clinic_id = ? AND phone = ? LIMIT 1")
+            .prepare("SELECT * FROM patients WHERE clinic_id = ? AND phone = ? AND source != 'public_booking' AND archived_at IS NULL ORDER BY created_at ASC LIMIT 1")
             .get(clinic.id, pPhone);
           if (existing) {
             patient = existing;
@@ -2404,7 +2404,7 @@ export function createAdminRouter(db) {
           AND (
             ? = 0
             OR EXISTS (SELECT 1 FROM appointments a WHERE a.clinic_id = p.clinic_id AND a.patient_id = p.id AND a.professional_id = ?)
-            OR EXISTS (SELECT 1 FROM clinical_notes n WHERE n.clinic_id = p.clinic_id AND n.patient_id = p.id AND n.professional_id = ?)
+            OR EXISTS (SELECT 1 FROM clinical_notes n WHERE n.clinic_id = p.clinic_id AND n.patient_id = p.id AND n.professional_id = ? AND COALESCE(n.via_break_glass, 0) = 0)
             OR EXISTS (SELECT 1 FROM break_glass_access bg WHERE bg.clinic_id = p.clinic_id AND bg.user_id = ? AND bg.patient_id = p.id AND bg.expires_at > ?)
           )
         ORDER BY p.updated_at DESC
@@ -2542,7 +2542,7 @@ export function createAdminRouter(db) {
     }
 
     const duplicate = db
-      .prepare("SELECT id, name, phone, stage FROM patients WHERE clinic_id = ? AND phone = ? LIMIT 1")
+      .prepare("SELECT id, name, phone, stage FROM patients WHERE clinic_id = ? AND phone = ? AND source != 'public_booking' AND archived_at IS NULL ORDER BY created_at ASC LIMIT 1")
       .get(clinic.id, phone);
     if (duplicate) {
       return res.status(409).json({
@@ -2929,7 +2929,7 @@ export function createAdminRouter(db) {
 
     if (nextPhone !== current.phone) {
       const clash = db
-        .prepare("SELECT id, name FROM patients WHERE clinic_id = ? AND phone = ? AND id != ? LIMIT 1")
+        .prepare("SELECT id, name FROM patients WHERE clinic_id = ? AND phone = ? AND id != ? AND source != 'public_booking' AND archived_at IS NULL ORDER BY created_at ASC LIMIT 1")
         .get(clinic.id, nextPhone, current.id);
       if (clash) {
         return res.status(409).json({
@@ -3368,13 +3368,7 @@ export function createAdminRouter(db) {
     const clinic = req.clinic;
     const pat = db.prepare("SELECT id FROM patients WHERE id = ? AND clinic_id = ? LIMIT 1").get(req.params.id, clinic.id);
     if (!pat) return res.status(404).json({ error: "Paciente nao encontrado.", code: "NOT_FOUND" });
-    if (isRestrictedToOwnProfessional(req) && !professionalCanAccessPatient(db, clinic.id, req.professionalId, pat.id) && !getActiveBreakGlass(db, clinic.id, req.user?.id, pat.id)) {
-      return res.status(403).json({
-        error: "Paciente fora da sua carteira. Solicite acesso emergencial (break-glass) com justificativa clínica.",
-        code: "BREAK_GLASS_REQUIRED",
-        patientId: pat.id,
-      });
-    }
+    if (!enforcePatientScope(db, req, res, pat.id)) return;
     const rows = db.prepare(`
       SELECT * FROM patient_consents
       WHERE clinic_id = ? AND patient_id = ?
@@ -3396,13 +3390,7 @@ export function createAdminRouter(db) {
     const clinic = req.clinic;
     const pat = db.prepare("SELECT id FROM patients WHERE id = ? AND clinic_id = ? LIMIT 1").get(req.params.id, clinic.id);
     if (!pat) return res.status(404).json({ error: "Paciente nao encontrado.", code: "NOT_FOUND" });
-    if (isRestrictedToOwnProfessional(req) && !professionalCanAccessPatient(db, clinic.id, req.professionalId, pat.id) && !getActiveBreakGlass(db, clinic.id, req.user?.id, pat.id)) {
-      return res.status(403).json({
-        error: "Paciente fora da sua carteira. Solicite acesso emergencial (break-glass) com justificativa clínica.",
-        code: "BREAK_GLASS_REQUIRED",
-        patientId: pat.id,
-      });
-    }
+    if (!enforcePatientScope(db, req, res, pat.id)) return;
     const body = req.body || {};
     const category = String(body.category || "").trim();
     const status = String(body.status || "").trim();
@@ -3588,9 +3576,9 @@ export function createAdminRouter(db) {
     if (body.professionalId && String(body.professionalId).trim() !== actorProfessionalId) {
       return res.status(403).json({ error: "O profissional do registro deve ser o profissional vinculado à sua sessão.", code: "NOTE_AUTHOR_MISMATCH" });
     }
-    if (isRestrictedToOwnProfessional(req) && !professionalCanAccessPatient(db, clinic.id, actorProfessionalId, patient.id) && !getActiveBreakGlass(db, clinic.id, req.user?.id, patient.id)) {
-      return res.status(403).json({ error: "Paciente fora da sua carteira. Solicite acesso emergencial com justificativa.", code: "PROFESSIONAL_SCOPE_RESTRICTED" });
-    }
+    const hadOwnAccess = !isRestrictedToOwnProfessional(req) || professionalCanAccessPatient(db, clinic.id, actorProfessionalId, patient.id);
+    if (!enforcePatientScope(db, req, res, patient.id, { professionalId: actorProfessionalId })) return;
+    const viaBreakGlass = hadOwnAccess ? 0 : 1;
     const actorProfessional = actorProfessionalId
       ? db.prepare("SELECT id, name, registry FROM professionals WHERE id = ? AND clinic_id = ? LIMIT 1").get(actorProfessionalId, clinic.id)
       : null;
@@ -3650,8 +3638,8 @@ export function createAdminRouter(db) {
         author_name, note_type, title, subjective, objective,
         assessment, plan, content, cid_code, cid_label,
         prescription_json, specialty_data_json, status, signed_at, signed_by_registry, finalized_at, finalized_by_user_id, created_at,
-        encounter_at, encounter_modality, telemedicine_acknowledged_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        encounter_at, encounter_modality, telemedicine_acknowledged_at, via_break_glass
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       noteId,
       clinic.id,
@@ -3679,6 +3667,7 @@ export function createAdminRouter(db) {
       encounter.at,
       encounter.modality,
       encounter.acknowledgedAt,
+      viaBreakGlass,
     );
 
     const overrides = prescription.filter((p) => p.overrideReason);
@@ -4134,9 +4123,7 @@ export function createAdminRouter(db) {
     if (!current) {
       return res.status(404).json({ error: "Registro clinico nao encontrado.", code: "NOT_FOUND" });
     }
-    if (isRestrictedToOwnProfessional(req) && !professionalCanAccessPatient(db, clinic.id, req.professionalId, current.patient_id) && !getActiveBreakGlass(db, clinic.id, req.user?.id, current.patient_id)) {
-      return res.status(403).json({ error: "Paciente fora da sua carteira. Solicite acesso emergencial com justificativa.", code: "PROFESSIONAL_SCOPE_RESTRICTED" });
-    }
+    if (!enforcePatientScope(db, req, res, current.patient_id)) return;
     const currentNoteState = (current.status || "finalized") === "draft" ? "draft" : "finalized";
     const noteEvent = body.status === "draft" ? "save_draft" : "finalize";
     const nextNoteStatus = transition("clinical_note", currentNoteState, noteEvent, {
@@ -4243,9 +4230,9 @@ export function createAdminRouter(db) {
     if (body.professionalId && String(body.professionalId).trim() !== (req.professionalId || null)) {
       return res.status(403).json({ error: "O autor do adendo deve ser o profissional vinculado à sua sessão.", code: "NOTE_AUTHOR_MISMATCH" });
     }
-    if (isRestrictedToOwnProfessional(req) && !professionalCanAccessPatient(db, clinic.id, req.professionalId, parent.patient_id) && !getActiveBreakGlass(db, clinic.id, req.user?.id, parent.patient_id)) {
-      return res.status(403).json({ error: "Paciente fora da sua carteira. Solicite acesso emergencial com justificativa.", code: "PROFESSIONAL_SCOPE_RESTRICTED" });
-    }
+    const hadOwnAccess = !isRestrictedToOwnProfessional(req) || professionalCanAccessPatient(db, clinic.id, req.professionalId, parent.patient_id);
+    if (!enforcePatientScope(db, req, res, parent.patient_id)) return;
+    const viaBreakGlass = hadOwnAccess ? 0 : 1;
     const reason = String(body.reason || body.amendmentReason || "").trim().slice(0, 300);
     const content = String(body.content || "").trim().slice(0, 4000);
     if (reason.length < 3 || content.length < 3) {
@@ -4279,8 +4266,8 @@ export function createAdminRouter(db) {
         assessment, plan, content, cid_code, cid_label,
         prescription_json, specialty_data_json, status, signed_at, signed_by_registry,
         finalized_at, finalized_by_user_id, parent_note_id, amendment_reason, created_at,
-        encounter_at, encounter_modality, telemedicine_acknowledged_at
-      ) VALUES (?, ?, ?, ?, ?, ?, 'amendment', ?, '', '', '', '', ?, ?, ?, '[]', '{}', 'finalized', NULL, '', ?, ?, ?, ?, ?, ?, ?, ?)
+        encounter_at, encounter_modality, telemedicine_acknowledged_at, via_break_glass
+      ) VALUES (?, ?, ?, ?, ?, ?, 'amendment', ?, '', '', '', '', ?, ?, ?, '[]', '{}', 'finalized', NULL, '', ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       noteId,
       clinic.id,
@@ -4300,6 +4287,7 @@ export function createAdminRouter(db) {
       parent.encounter_at,
       parent.encounter_modality,
       parent.telemedicine_acknowledged_at,
+      viaBreakGlass,
     );
     audit(db, req, "clinical_note.amendment_created", {
       userId: req.user?.id,
@@ -4685,6 +4673,14 @@ export function createAdminRouter(db) {
     const clinic = req.clinic;
     const baseOrigin = getBaseOrigin(req);
     const body = req.body || {};
+
+    const existingProp = db
+      .prepare("SELECT id, patient_id FROM proposals WHERE id = ? AND clinic_id = ? LIMIT 1")
+      .get(req.params.id, clinic.id);
+    if (!existingProp) {
+      return res.status(404).json({ error: "Proposta nao encontrada.", code: "NOT_FOUND" });
+    }
+    if (!enforcePatientScope(db, req, res, existingProp.patient_id)) return;
 
     if (body.status !== undefined && !PROPOSAL_STATUSES.has(body.status)) {
       return res.status(400).json({ error: "Status de proposta invalido.", code: "INVALID_STATUS" });

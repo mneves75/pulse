@@ -42,10 +42,11 @@ test("paciente agenda pelo site: dados em branco são recusados e a reserva gera
   expect(erros).toEqual([]);
 });
 
-test("dentista registra evolução com CID odontológico no prontuário", async ({ page }) => {
+test("dentista registra evolução com CID odontológico no prontuário", async ({ page }, testInfo) => {
   const erros = semErros(page);
   await entrarNoPainel(page, "pacientes");
-  await page.getByRole("button", { name: "Laura Mendes" }).first().click();
+  const paciente = testInfo.project.name === "mobile" ? "Mariana Albuquerque" : "Laura Mendes";
+  await page.getByRole("button", { name: paciente }).first().click();
   const aba = page.getByRole("tab", { name: /^Prontuário/ });
   await aba.click();
   const antes = Number((await aba.textContent())?.match(/\((\d+)\)/)?.[1] ?? 0);
@@ -54,8 +55,10 @@ test("dentista registra evolução com CID odontológico no prontuário", async 
   await page.getByRole("textbox", { name: /Buscar CID/ }).fill("K02");
   await page.getByText(/K02\.\d/).first().click();
   await page.getByRole("textbox", { name: "Queixa odontológica principal" }).fill("Sensibilidade ao frio no 36");
-  await page.getByRole("textbox", { name: "Procedimentos realizados hoje e próximas etapas" }).fill("Restauração em resina no 36");
+  await page.getByRole("textbox", { name: "Procedimentos realizados hoje e próximas etapas" }).fill(`Restauração em resina no 36 (${testInfo.project.name})`);
+  const saveResp = page.waitForResponse((r) => r.url().includes("/notes") && r.request().method() === "POST" && r.status() === 201);
   await page.getByRole("button", { name: "Registrar evolução" }).click();
+  await saveResp;
   await expect(aba).toHaveText(new RegExp(`\\(${antes + 1}\\)`));
   expect(erros).toEqual([]);
 });

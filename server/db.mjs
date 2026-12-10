@@ -554,6 +554,7 @@ export function openDatabase(dbPath = process.env.PULSO_DB_PATH || DEFAULT_DB_PA
   ensureColumn(db, "clinical_notes", "encounter_at", "TEXT");
   ensureColumn(db, "clinical_notes", "encounter_modality", "TEXT");
   ensureColumn(db, "clinical_notes", "telemedicine_acknowledged_at", "TEXT");
+  ensureColumn(db, "clinical_notes", "via_break_glass", "INTEGER NOT NULL DEFAULT 0");
   ensureColumn(db, "patients", "sex", "TEXT NOT NULL DEFAULT ''");
   ensureColumn(db, "patients", "mother_name", "TEXT NOT NULL DEFAULT ''");
   ensureColumn(db, "patients", "social_name", "TEXT NOT NULL DEFAULT ''");

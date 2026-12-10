@@ -141,21 +141,24 @@ test("Vetor 4: limite por IP(/64) em falhas 404/401 de tokens públicos sem afet
       assert.equal((await httpJson(`/api/public/tv/${clinicA.slug}?k=${encodeURIComponent(validTvKey)}`, { headers: { "X-Forwarded-For": `${ipBase}::1` } })).status, 200);
     }
 
-    // 5 falhas em IPs distintos no mesmo /64 -> 6a tentativa cai em 429 (inclusive com caixa mista)
-    const badUrls = [
-      "/api/public/verify-document/PLS-AAAAA-BBBBB-CCCCC-DDDDD",
-      "/api/public/confirm/cfm_inexistente",
-      "/api/public/triage/trg_inexistente",
-      "/api/public/proposal/prop_inexistente",
-      `/api/public/tv/${clinicA.slug}?k=chave-errada`,
-      "/api/public/CONFIRM/cfm_inexistente",
+    // 5 falhas em IPs distintos no mesmo /64 (incluindo HEAD) -> 6a tentativa cai em 429 (inclusive caixa mista)
+    const badReqs = [
+      { url: "/api/public/verify-document/PLS-AAAAA-BBBBB-CCCCC-DDDDD", method: "GET" },
+      { url: "/api/public/confirm/cfm_inexistente", method: "HEAD" },
+      { url: "/api/public/triage/trg_inexistente", method: "GET" },
+      { url: "/api/public/proposal/prop_inexistente", method: "GET" },
+      { url: `/api/public/tv/${clinicA.slug}?k=chave-errada`, method: "GET" },
+      { url: "/api/public/CONFIRM/cfm_inexistente", method: "HEAD" },
     ];
     const failStatuses = [];
-    for (let i = 0; i < badUrls.length; i++) {
-      const r = await httpJson(badUrls[i], { headers: { "X-Forwarded-For": `${ipBase}::${i + 10}` } });
+    for (let i = 0; i < badReqs.length; i++) {
+      const r = await httpJson(badReqs[i].url, {
+        method: badReqs[i].method,
+        headers: { "X-Forwarded-For": `${ipBase}::${i + 10}` },
+      });
       failStatuses.push(r.status);
     }
-    assert.equal(failStatuses[5], 429, `6a tentativa inválida no mesmo /64 deve retornar 429 (${failStatuses.join(",")})`);
+    assert.equal(failStatuses[5], 429, `6a tentativa inválida (HEAD/GET) no mesmo /64 deve retornar 429 (${failStatuses.join(",")})`);
 
     // Outro /64 continua consultando normalmente
     const okOther = await httpJson(`/api/public/verify-document/${validVerifyCode}`, {

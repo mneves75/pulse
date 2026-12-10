@@ -2648,7 +2648,7 @@ export function createPublicApiV1Router(db) {
 
     const nowIso = new Date().toISOString();
     const existing = db
-      .prepare("SELECT * FROM patients WHERE clinic_id = ? AND phone = ? LIMIT 1")
+      .prepare("SELECT * FROM patients WHERE clinic_id = ? AND phone = ? AND source != 'public_booking' AND archived_at IS NULL ORDER BY created_at ASC LIMIT 1")
       .get(clinic.id, phone);
 
     if (existing) {
@@ -2852,7 +2852,7 @@ export function createPublicApiV1Router(db) {
           const name = String(body.patientName || body.patient?.name || "").trim();
           const phone = normalizePhoneDigits(body.patientPhone || body.patient?.phone || "");
           const existingPat = db
-            .prepare("SELECT id FROM patients WHERE clinic_id = ? AND phone = ? LIMIT 1")
+            .prepare("SELECT id FROM patients WHERE clinic_id = ? AND phone = ? AND source != 'public_booking' AND archived_at IS NULL ORDER BY created_at ASC LIMIT 1")
             .get(clinic.id, phone);
           if (existingPat) {
             patientId = existingPat.id;
