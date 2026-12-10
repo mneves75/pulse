@@ -28,6 +28,7 @@ import {
 } from "./security.mjs";
 
 import { decryptSecret, encryptSecret } from "./secrets.mjs";
+import { getSessionState, getTotpState, transition } from "./estados.mjs";
 import {
   buildOtpAuthUri,
   generateRecoveryCodes,
@@ -1036,11 +1037,12 @@ export function createAuthRouter(db, { rateLimiter = createRateLimiter() } = {})
     if (!session || session.locked) {
       return res.status(401).json({ error: "Faça login para continuar.", code: "UNAUTHORIZED" });
     }
-    const row = db.prepare("SELECT id, email, totp_enabled FROM users WHERE id = ?").get(session.user.id);
+    const row = db.prepare("SELECT id, email, totp_enabled, totp_secret_enc FROM users WHERE id = ?").get(session.user.id);
     if (!row) return res.status(404).json({ error: "Usuário não encontrado.", code: "NOT_FOUND" });
-    if (row.totp_enabled) {
-      return res.status(409).json({ error: "O 2FA já está ativo nesta conta. Desative antes de reconfigurar.", code: "TOTP_ALREADY_ENABLED" });
-    }
+    transition("totp", getTotpState(row), "setup", {
+      message: "O 2FA já está ativo nesta conta. Desative antes de reconfigurar.",
+      code: "TOTP_ALREADY_ENABLED",
+    });
     const secret = generateTotpSecret();
     const encrypted = encryptSecret(secret);
     db.prepare("UPDATE users SET totp_secret_enc = ?, totp_enabled = 0, totp_last_step = NULL WHERE id = ?").run(encrypted, row.id);
@@ -1063,9 +1065,10 @@ export function createAuthRouter(db, { rateLimiter = createRateLimiter() } = {})
     if (!row || !row.totp_secret_enc) {
       return res.status(400).json({ error: "Inicie a configuração do 2FA primeiro.", code: "TOTP_NOT_INITIALIZED" });
     }
-    if (row.totp_enabled) {
-      return res.status(409).json({ error: "O 2FA já está ativo nesta conta.", code: "TOTP_ALREADY_ENABLED" });
-    }
+    transition("totp", getTotpState(row), "enable", {
+      message: "O 2FA já está ativo nesta conta.",
+      code: "TOTP_ALREADY_ENABLED",
+    });
     const secret = decryptSecret(row.totp_secret_enc);
     const check = secret ? verifyTotpCode(secret, code) : { valid: false };
     if (!check.valid) {
@@ -1099,9 +1102,11 @@ export function createAuthRouter(db, { rateLimiter = createRateLimiter() } = {})
     if (!gate.allowed) return tooMany(res, gate.retryAfterSec);
 
     const row = db.prepare("SELECT * FROM users WHERE id = ?").get(session.user.id);
-    if (!row || !row.totp_enabled) {
-      return res.status(400).json({ error: "O 2FA não está ativo nesta conta.", code: "TOTP_NOT_ENABLED" });
-    }
+    if (!row) return res.status(404).json({ error: "Usuário não encontrado.", code: "NOT_FOUND" });
+    transition("totp", getTotpState(row), "disable", {
+      message: "O 2FA não está ativo nesta conta.",
+      code: "TOTP_NOT_ENABLED",
+    });
     const pwdOk = await verifyPasswordAsync(currentPassword, row.password_hash);
     if (!pwdOk) {
       accountLimiter.hit(accountKey);
@@ -1138,6 +1143,10 @@ export function createAuthRouter(db, { rateLimiter = createRateLimiter() } = {})
     if (!session) {
       return res.status(401).json({ error: "Sessão não encontrada.", code: "UNAUTHORIZED" });
     }
+    transition("session", getSessionState(session), "lock", {
+      message: "A sessão já está bloqueada.",
+      code: "ALREADY_LOCKED",
+    });
     const nowIso = new Date().toISOString();
     const reason = String(req.body?.reason || "manual").slice(0, 40);
     db.prepare("UPDATE sessions SET locked_at = ? WHERE id = ?").run(nowIso, session.sessionId);
@@ -1150,6 +1159,10 @@ export function createAuthRouter(db, { rateLimiter = createRateLimiter() } = {})
     if (!session) {
       return res.status(401).json({ error: "Sessão expirada. Faça login novamente.", code: "UNAUTHORIZED" });
     }
+    transition("session", getSessionState(session), "unlock", {
+      message: "A sessão não está bloqueada.",
+      code: "NOT_LOCKED",
+    });
     const password = String(req.body?.password || "").slice(0, 256);
     const totpCode = String(req.body?.totpCode || "").trim();
     const accountKey = `login-acct:${String(session.user.email).toLowerCase()}`;

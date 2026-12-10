@@ -549,8 +549,12 @@ export function createWhatsAppAdminRouter(db, wa, ai, team) {
   router.post("/conversations/:id/reopen", (req, res) => {
     const contact = getContact(req);
     if (!contact) return notFound(res);
-    team.reopen(req.clinic.id, contact.id, { by: req.user });
-    res.json({ conversation: formatContact(fullContact(contact.id)) });
+    try {
+      team.reopen(req.clinic.id, contact.id, { by: req.user });
+      res.json({ conversation: formatContact(fullContact(contact.id)) });
+    } catch (err) {
+      sendError(res, err, "Não foi possível reabrir.");
+    }
   });
 
   router.post("/conversations/:id/notes", (req, res) => {

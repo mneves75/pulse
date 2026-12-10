@@ -14,6 +14,7 @@ import { parseAccesses } from "./auth.mjs";
 import crypto from "node:crypto";
 import { hashPassword } from "./db.mjs";
 import { addClinicMember } from "./auth.mjs";
+import { getWhatsappHandoffState, transition, withImmediateTx } from "./estados.mjs";
 
 export const TEAM_DEFAULTS = {
   autoAssign: "off", // off | balanced
@@ -333,9 +334,12 @@ export function createAtendimentoService(db, wa, { ai = null } = {}) {
 
   /** Entrega a conversa a um agente de IA: sai da pessoa, a IA volta a responder. */
   function giveToAgent(clinicId, contactId, agent, text) {
+    const cur = db.prepare("SELECT conv_status, assigned_user_id, assigned_agent_id, needs_human FROM wa_contacts WHERE id = ?").get(contactId);
+    const nextConv = cur?.conv_status === "resolved" ? transition("conversation", cur.conv_status, "reopen") : cur?.conv_status || "open";
+    if (cur) transition("whatsapp_handoff", getWhatsappHandoffState(cur), "assign_ai");
     db.prepare(
-      "UPDATE wa_contacts SET assigned_agent_id = ?, assigned_user_id = NULL, ai_paused_until = NULL, needs_human = 0, ai_error = NULL, conv_status = 'open', resolved_at = NULL WHERE id = ?",
-    ).run(agent.id, contactId);
+      "UPDATE wa_contacts SET assigned_agent_id = ?, assigned_user_id = NULL, ai_paused_until = NULL, needs_human = 0, ai_error = NULL, conv_status = ?, resolved_at = NULL WHERE id = ?",
+    ).run(agent.id, nextConv, contactId);
     event(clinicId, contactId, text, { kind: "assign", agentId: agent.id });
   }
 
@@ -372,9 +376,12 @@ export function createAtendimentoService(db, wa, { ai = null } = {}) {
       if (!nextAgent && getSettings(clinicId).autoAssign === "balanced") nextUser = pickAgent(clinicId, nextDep)?.id || null;
     }
     if (userId === null && departmentId === undefined) nextAgent = null; // devolver para a fila tira o agente
+    const nextConv = c.conv_status === "resolved" ? transition("conversation", c.conv_status, "reopen") : c.conv_status;
+    const handoffEvent = nextAgent ? "assign_ai" : nextUser ? "assign_human" : "return_queue";
+    transition("whatsapp_handoff", getWhatsappHandoffState(c), handoffEvent);
     db.prepare(
-      "UPDATE wa_contacts SET assigned_user_id = ?, department_id = ?, assigned_agent_id = ?, conv_status = 'open', resolved_at = NULL WHERE id = ?",
-    ).run(nextUser, nextDep, nextAgent, contactId);
+      "UPDATE wa_contacts SET assigned_user_id = ?, department_id = ?, assigned_agent_id = ?, conv_status = ?, resolved_at = NULL WHERE id = ?",
+    ).run(nextUser, nextDep, nextAgent, nextConv, contactId);
     if (nextAgent && nextAgent !== c.assigned_agent_id) {
       // A IA volta a responder nesta conversa com o agente novo.
       db.prepare("UPDATE wa_contacts SET ai_paused_until = NULL, needs_human = 0, ai_error = NULL WHERE id = ?").run(contactId);
@@ -403,25 +410,33 @@ export function createAtendimentoService(db, wa, { ai = null } = {}) {
   async function resolve(clinicId, contactId, { by, sendClosing = false }) {
     const c = db.prepare("SELECT * FROM wa_contacts WHERE id = ? AND clinic_id = ?").get(contactId, clinicId);
     if (!c) throw fail(404, "Conversa não encontrada.", "NOT_FOUND");
+    transition("conversation", c.conv_status, "resolve");
     const msg = getSettings(clinicId).closingMessage.trim();
     if (sendClosing && msg) {
       // Mensagem de encerramento nao conta como "atendente respondeu" para a atribuicao.
       await wa.sendText(clinicId, contactId, msg, { author: by.name, meta: { closing: true }, userId: null, silentHuman: true });
     }
-    db.prepare("UPDATE wa_contacts SET conv_status = 'resolved', resolved_at = ?, unread_count = 0, needs_human = 0, ai_error = NULL WHERE id = ?").run(
-      nowIso(),
-      contactId,
-    );
-    event(clinicId, contactId, `${firstName(by.name)} finalizou o atendimento`, { kind: "resolve" });
+    withImmediateTx(db, () => {
+      const fresh = db.prepare("SELECT * FROM wa_contacts WHERE id = ? AND clinic_id = ?").get(contactId, clinicId);
+      if (!fresh) throw fail(404, "Conversa não encontrada.", "NOT_FOUND");
+      const nextStatus = transition("conversation", fresh.conv_status, "resolve");
+      db.prepare("UPDATE wa_contacts SET conv_status = ?, resolved_at = ?, unread_count = 0, needs_human = 0, ai_error = NULL WHERE id = ?").run(
+        nextStatus,
+        nowIso(),
+        contactId,
+      );
+      event(clinicId, contactId, `${firstName(by.name)} finalizou o atendimento`, { kind: "resolve" });
+    });
     return db.prepare("SELECT * FROM wa_contacts WHERE id = ?").get(contactId);
   }
 
   function reopen(clinicId, contactId, { by = null, reason = "" } = {}) {
     const c = db.prepare("SELECT * FROM wa_contacts WHERE id = ? AND clinic_id = ?").get(contactId, clinicId);
     if (!c) throw fail(404, "Conversa não encontrada.", "NOT_FOUND");
-    if (c.conv_status !== "resolved") return c;
+    const nextStatus = transition("conversation", c.conv_status, "reopen");
     const keep = getSettings(clinicId).reopenKeepsAttendant;
-    db.prepare("UPDATE wa_contacts SET conv_status = 'open', resolved_at = NULL, assigned_user_id = ? WHERE id = ?").run(
+    db.prepare("UPDATE wa_contacts SET conv_status = ?, resolved_at = NULL, assigned_user_id = ? WHERE id = ?").run(
+      nextStatus,
       keep ? c.assigned_user_id : null,
       contactId,
     );
@@ -455,13 +470,16 @@ export function createAtendimentoService(db, wa, { ai = null } = {}) {
     const c = db.prepare("SELECT * FROM wa_contacts WHERE id = ?").get(contactId);
     if (!c) return;
     if (c.conv_status === "resolved") {
-      db.prepare("UPDATE wa_contacts SET conv_status = 'open', resolved_at = NULL WHERE id = ?").run(contactId);
+      const nextStatus = transition("conversation", c.conv_status, "reopen");
+      db.prepare("UPDATE wa_contacts SET conv_status = ?, resolved_at = NULL WHERE id = ?").run(nextStatus, contactId);
     }
     if (userId && !c.assigned_user_id && memberRole(clinicId, userId)) {
+      transition("whatsapp_handoff", getWhatsappHandoffState(c), "assign_human");
       db.prepare("UPDATE wa_contacts SET assigned_user_id = ?, assigned_agent_id = NULL WHERE id = ?").run(userId, contactId);
       event(clinicId, contactId, `${firstName(userName(userId))} assumiu ao responder`, { kind: "assign", userId });
     } else if (c.assigned_agent_id) {
       // Uma pessoa respondeu (ate pelo celular): o agente sai de cena.
+      transition("whatsapp_handoff", getWhatsappHandoffState(c), "handoff");
       db.prepare("UPDATE wa_contacts SET assigned_agent_id = NULL WHERE id = ?").run(contactId);
     }
   }
@@ -469,6 +487,8 @@ export function createAtendimentoService(db, wa, { ai = null } = {}) {
   // Ponte com a IA: o agente passa para a equipe ou manda para outro setor.
   ai?.setTeamBridge?.({
     handoff(clinicId, contactId, agent) {
+      const curBefore = db.prepare("SELECT * FROM wa_contacts WHERE id = ? AND clinic_id = ?").get(contactId, clinicId);
+      if (curBefore) transition("whatsapp_handoff", getWhatsappHandoffState(curBefore), "handoff");
       db.prepare("UPDATE wa_contacts SET assigned_agent_id = NULL WHERE id = ? AND clinic_id = ?").run(contactId, clinicId);
       const cur = db.prepare("SELECT * FROM wa_contacts WHERE id = ?").get(contactId);
       const person = getSettings(clinicId).autoAssign === "balanced" ? pickAgent(clinicId, cur?.department_id || null) : null;

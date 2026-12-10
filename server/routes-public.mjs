@@ -12,6 +12,7 @@ import { generateAppointmentIcs } from "./ics.mjs";
 import { generatePixQr } from "./pix.mjs";
 import { dispatchWebhookEvent } from "./webhooks.mjs";
 import { describeIcpNotice, verifyDocumentSignature } from "./icp.mjs";
+import { transition, withImmediateTx } from "./estados.mjs";
 
 const TZ_OFFSET = "-03:00";
 const SAO_PAULO_OFFSET_MS = -3 * 60 * 60 * 1000;
@@ -1020,150 +1021,190 @@ export function createPublicRouter(db) {
   });
 
   // Portal de confirmacao self-service (POST: confirm | reschedule | cancel | declare_pix)
-  router.post("/confirm/:token", (req, res) => {
-    const row = loadAppointmentByToken(db, req.params.token, "confirm_token");
-    if (!row) {
-      return res.status(404).json({
-        error: "Link de confirmacao nao encontrado.",
-        code: "CONFIRM_NOT_FOUND",
-      });
-    }
+  router.post("/confirm/:token", (req, res, next) => {
+    try {
+      const action = String(req.body?.action || "confirm").trim().toLowerCase();
+      const nowIso = new Date().toISOString();
 
-    const action = String(req.body?.action || "confirm").trim().toLowerCase();
-    const nowIso = new Date().toISOString();
+      if (action === "confirm") {
+        const result = withImmediateTx(db, () => {
+          const row = loadAppointmentByToken(db, req.params.token, "confirm_token");
+          if (!row) return null;
+          const nextStatus = transition("appointment", row.status, "confirm");
+          db.prepare(`
+            UPDATE appointments
+            SET status = ?, confirmed_at = COALESCE(confirmed_at, ?), updated_at = ?
+            WHERE id = ?
+          `).run(nextStatus, nowIso, nowIso, row.id);
+          return { row, nextStatus };
+        });
+        if (!result) {
+          return res.status(404).json({ error: "Link de confirmacao nao encontrado.", code: "CONFIRM_NOT_FOUND" });
+        }
+        const { row, nextStatus } = result;
 
-    if (action === "confirm") {
-      if (row.status === "cancelled") {
-        return res.status(409).json({
-          error: "Esta consulta ja foi cancelada. Agende um novo horario.",
-          code: "ALREADY_CANCELLED",
+        dispatchWebhookEvent(db, row.clinic_id, "appointment.confirmed", {
+          appointment_id: row.id,
+          patient_name: row.patient_name,
+          starts_at: row.starts_at,
+          confirmed_at: nowIso,
+        }).catch(() => {});
+
+        return res.json({
+          ok: true,
+          action: "confirm",
+          status: nextStatus,
+          confirmedAt: row.confirmed_at || nowIso,
+          message: "Presenca confirmada! Sua vaga esta reservada.",
         });
       }
-      const nextStatus = ["completed", "called", "waiting"].includes(row.status)
-        ? row.status
-        : "confirmed";
-      db.prepare(`
-        UPDATE appointments
-        SET status = ?, confirmed_at = COALESCE(confirmed_at, ?), updated_at = ?
-        WHERE id = ?
-      `).run(nextStatus, nowIso, nowIso, row.id);
 
-      dispatchWebhookEvent(db, row.clinic_id, "appointment.confirmed", {
-        appointment_id: row.id,
-        patient_name: row.patient_name,
-        starts_at: row.starts_at,
-        confirmed_at: nowIso,
-      }).catch(() => {});
+      if (action === "declare_pix") {
+        const result = withImmediateTx(db, () => {
+          const row = loadAppointmentByToken(db, req.params.token, "confirm_token");
+          if (!row) return null;
+          if (["cancelled", "no_show", "blocked"].includes(row.status)) {
+            transition("appointment", row.status, "confirm", {
+              message: "Nao e possivel informar Pix para uma consulta cancelada ou encerrada.",
+            });
+          }
+          const nextDeposit = transition("deposit", row.deposit_status, "declare_pix");
+          const noteLine = `[${nowIso.slice(0, 16)}] Paciente informou pagamento do sinal Pix pelo portal.`;
+          const nextNotes = row.notes ? `${row.notes}\n${noteLine}` : noteLine;
+          db.prepare(`
+            UPDATE appointments
+            SET deposit_status = ?, notes = ?, updated_at = ?
+            WHERE id = ?
+          `).run(nextDeposit, nextNotes, nowIso, row.id);
+          return { row, nextDeposit };
+        });
+        if (!result) {
+          return res.status(404).json({ error: "Link de confirmacao nao encontrado.", code: "CONFIRM_NOT_FOUND" });
+        }
+        const { row, nextDeposit } = result;
 
-      return res.json({
-        ok: true,
-        action: "confirm",
-        status: nextStatus,
-        confirmedAt: row.confirmed_at || nowIso,
-        message: "Presenca confirmada! Sua vaga esta reservada.",
-      });
-    }
+        dispatchWebhookEvent(db, row.clinic_id, "pix.reported", {
+          appointment_id: row.id,
+          patient_name: row.patient_name,
+          deposit_cents: row.deposit_cents,
+        }).catch(() => {});
 
-    if (action === "declare_pix") {
-      const nextDeposit = row.deposit_status === "paid" ? "paid" : "reported";
-      const noteLine = `[${nowIso.slice(0, 16)}] Paciente informou pagamento do sinal Pix pelo portal.`;
-      const nextNotes = row.notes ? `${row.notes}\n${noteLine}` : noteLine;
-      db.prepare(`
-        UPDATE appointments
-        SET deposit_status = ?, notes = ?, updated_at = ?
-        WHERE id = ?
-      `).run(nextDeposit, nextNotes, nowIso, row.id);
-
-      dispatchWebhookEvent(db, row.clinic_id, "pix.reported", {
-        appointment_id: row.id,
-        patient_name: row.patient_name,
-        deposit_cents: row.deposit_cents,
-      }).catch(() => {});
-
-      return res.json({
-        ok: true,
-        action: "declare_pix",
-        depositStatus: nextDeposit,
-        message: "Aviso de Pix enviado para a recepcao conferir rapidamente.",
-      });
-    }
-
-    if (action === "reschedule") {
-      const newStartsAt = String(req.body?.startsAt || "").trim();
-      const targetProfId = String(req.body?.professionalId || row.professional_id).trim();
-      if (!newStartsAt) {
-        return res.status(400).json({ error: "Escolha o novo horario.", code: "MISSING_SLOT" });
-      }
-      const clinic = db.prepare("SELECT * FROM clinics WHERE id = ?").get(row.clinic_id);
-      const prof = db
-        .prepare("SELECT * FROM professionals WHERE id = ? AND clinic_id = ? AND active = 1")
-        .get(targetProfId, row.clinic_id);
-      if (!prof) {
-        return res.status(404).json({ error: "Profissional nao encontrado.", code: "PROFESSIONAL_NOT_FOUND" });
+        return res.json({
+          ok: true,
+          action: "declare_pix",
+          depositStatus: nextDeposit,
+          message: "Aviso de Pix enviado para a recepcao conferir rapidamente.",
+        });
       }
 
-      const check = isProfessionalSlotFree(db, clinic, prof, newStartsAt, row.duration_min, {
-        excludeAppointmentId: row.id,
-      });
-      if (!check.ok) {
-        return res.status(409).json({ error: check.reason, code: "SLOT_CONFLICT" });
+      if (action === "reschedule") {
+        const newStartsAt = String(req.body?.startsAt || "").trim();
+        if (!newStartsAt) {
+          return res.status(400).json({ error: "Escolha o novo horario.", code: "MISSING_SLOT" });
+        }
+        const result = withImmediateTx(db, () => {
+          const row = loadAppointmentByToken(db, req.params.token, "confirm_token");
+          if (!row) return { notFound: true };
+          const nextStatus = transition("appointment", row.status, "reschedule");
+          const targetProfId = String(req.body?.professionalId || row.professional_id).trim();
+          const clinic = db.prepare("SELECT * FROM clinics WHERE id = ?").get(row.clinic_id);
+          const prof = db
+            .prepare("SELECT * FROM professionals WHERE id = ? AND clinic_id = ? AND active = 1")
+            .get(targetProfId, row.clinic_id);
+          if (!prof) return { profNotFound: true };
+
+          const check = isProfessionalSlotFree(db, clinic, prof, newStartsAt, row.duration_min, {
+            excludeAppointmentId: row.id,
+          });
+          if (!check.ok) return { conflict: check.reason };
+
+          const noteLine = `[${nowIso.slice(0, 16)}] Reagendado pelo paciente (de ${row.starts_at} para ${check.startsAt}).`;
+          const nextNotes = row.notes ? `${row.notes}\n${noteLine}` : noteLine;
+
+          db.prepare(`
+            UPDATE appointments
+            SET professional_id = ?, starts_at = ?, ends_at = ?, status = ?,
+                confirmed_at = ?, notes = ?, updated_at = ?
+            WHERE id = ?
+          `).run(prof.id, check.startsAt, check.endsAt, nextStatus, nowIso, nextNotes, nowIso, row.id);
+
+          return { row, check, nextStatus };
+        });
+
+        if (result.notFound) {
+          return res.status(404).json({ error: "Link de confirmacao nao encontrado.", code: "CONFIRM_NOT_FOUND" });
+        }
+        if (result.profNotFound) {
+          return res.status(404).json({ error: "Profissional nao encontrado.", code: "PROFESSIONAL_NOT_FOUND" });
+        }
+        if (result.conflict) {
+          return res.status(409).json({ error: result.conflict, code: "SLOT_CONFLICT" });
+        }
+
+        const { row, check, nextStatus } = result;
+        dispatchWebhookEvent(db, row.clinic_id, "appointment.rescheduled", {
+          appointment_id: row.id,
+          patient_name: row.patient_name,
+          previous_starts_at: row.starts_at,
+          starts_at: check.startsAt,
+          ends_at: check.endsAt,
+        }).catch(() => {});
+
+        return res.json({
+          ok: true,
+          action: "reschedule",
+          status: nextStatus,
+          startsAt: check.startsAt,
+          endsAt: check.endsAt,
+          message: "Horario reagendado e confirmado com sucesso.",
+        });
       }
 
-      const noteLine = `[${nowIso.slice(0, 16)}] Reagendado pelo paciente (de ${row.starts_at} para ${check.startsAt}).`;
-      const nextNotes = row.notes ? `${row.notes}\n${noteLine}` : noteLine;
+      if (action === "cancel") {
+        const reason = String(req.body?.reason || "").trim();
+        const result = withImmediateTx(db, () => {
+          const row = loadAppointmentByToken(db, req.params.token, "confirm_token");
+          if (!row) return null;
+          const nextStatus = transition("appointment", row.status, "public_cancel");
+          const noteLine = `[${nowIso.slice(0, 16)}] Cancelado pelo paciente${reason ? `: ${reason}` : "."}`;
+          const nextNotes = row.notes ? `${row.notes}\n${noteLine}` : noteLine;
 
-      db.prepare(`
-        UPDATE appointments
-        SET professional_id = ?, starts_at = ?, ends_at = ?, status = 'confirmed',
-            confirmed_at = ?, notes = ?, updated_at = ?
-        WHERE id = ?
-      `).run(prof.id, check.startsAt, check.endsAt, nowIso, nextNotes, nowIso, row.id);
+          db.prepare(`
+            UPDATE appointments
+            SET status = ?, notes = ?, updated_at = ?
+            WHERE id = ?
+          `).run(nextStatus, nextNotes, nowIso, row.id);
+          if (["pending", "reported"].includes(row.deposit_status)) {
+            const nextDeposit = transition("deposit", row.deposit_status, "cancel");
+            db.prepare("UPDATE appointments SET deposit_status = ? WHERE id = ?").run(nextDeposit, row.id);
+          }
+          db.prepare("UPDATE transactions SET status = 'cancelled' WHERE appointment_id = ? AND status = 'pending'").run(row.id);
+          return { row, nextStatus };
+        });
+        if (!result) {
+          return res.status(404).json({ error: "Link de confirmacao nao encontrado.", code: "CONFIRM_NOT_FOUND" });
+        }
+        const { row, nextStatus } = result;
 
-      dispatchWebhookEvent(db, row.clinic_id, "appointment.rescheduled", {
-        appointment_id: row.id,
-        patient_name: row.patient_name,
-        previous_starts_at: row.starts_at,
-        starts_at: check.startsAt,
-        ends_at: check.endsAt,
-      }).catch(() => {});
+        dispatchWebhookEvent(db, row.clinic_id, "appointment.cancelled", {
+          appointment_id: row.id,
+          patient_name: row.patient_name,
+          starts_at: row.starts_at,
+          reason,
+        }).catch(() => {});
 
-      return res.json({
-        ok: true,
-        action: "reschedule",
-        status: "confirmed",
-        startsAt: check.startsAt,
-        endsAt: check.endsAt,
-        message: "Horario reagendado e confirmado com sucesso.",
-      });
+        return res.json({
+          ok: true,
+          action: "cancel",
+          status: nextStatus,
+          message: "Consulta cancelada. O horario foi liberado na agenda.",
+        });
+      }
+
+      return res.status(400).json({ error: "Acao invalida.", code: "INVALID_ACTION" });
+    } catch (err) {
+      return next(err);
     }
-
-    if (action === "cancel") {
-      const reason = String(req.body?.reason || "").trim();
-      const noteLine = `[${nowIso.slice(0, 16)}] Cancelado pelo paciente${reason ? `: ${reason}` : "."}`;
-      const nextNotes = row.notes ? `${row.notes}\n${noteLine}` : noteLine;
-
-      db.prepare(`
-        UPDATE appointments
-        SET status = 'cancelled', notes = ?, updated_at = ?
-        WHERE id = ?
-      `).run(nextNotes, nowIso, row.id);
-
-      dispatchWebhookEvent(db, row.clinic_id, "appointment.cancelled", {
-        appointment_id: row.id,
-        patient_name: row.patient_name,
-        starts_at: row.starts_at,
-        reason,
-      }).catch(() => {});
-
-      return res.json({
-        ok: true,
-        action: "cancel",
-        status: "cancelled",
-        message: "Consulta cancelada. O horario foi liberado na agenda.",
-      });
-    }
-
-    return res.status(400).json({ error: "Acao invalida.", code: "INVALID_ACTION" });
   });
 
   // Pre-triagem digital do paciente (GET)
@@ -1379,12 +1420,16 @@ export function createPublicRouter(db) {
       }
 
       const nowIso = new Date().toISOString();
+      const todayStr = getSaoPauloTodayDateStr();
       let status = row.status;
       let viewedAt = row.viewed_at;
 
-      if (!viewedAt) {
+      if (row.valid_until && row.valid_until < todayStr && (status === "sent" || status === "viewed")) {
+        status = transition("proposal", status, "expire");
+        db.prepare("UPDATE proposals SET status = ?, updated_at = ? WHERE id = ?").run(status, nowIso, row.id);
+      } else if (!viewedAt) {
         viewedAt = nowIso;
-        if (status === "sent") status = "viewed";
+        if (status === "sent") status = transition("proposal", status, "view");
         db.prepare("UPDATE proposals SET viewed_at = ?, status = ?, updated_at = ? WHERE id = ?").run(
           viewedAt,
           status,
@@ -1543,25 +1588,48 @@ export function createPublicRouter(db) {
         );
       }
 
-      db.exec("BEGIN");
-      try {
-        const acceptedAt = row.accepted_at || nowIso;
+      const acceptedAt = withImmediateTx(db, () => {
+        const fresh = db
+          .prepare(`
+            SELECT prp.*, p.stage AS patient_stage, p.stage_history_json AS patient_stage_history
+            FROM proposals prp
+            JOIN patients p ON p.id = prp.patient_id
+            WHERE prp.id = ?
+            LIMIT 1
+          `)
+          .get(row.id);
+        const todayStr = getSaoPauloTodayDateStr();
+        const isExpiredByDate = Boolean(fresh.valid_until && fresh.valid_until < todayStr);
+        const effectiveStatus =
+          isExpiredByDate && (fresh.status === "sent" || fresh.status === "viewed")
+            ? transition("proposal", fresh.status, "expire")
+            : fresh.status;
+        if (effectiveStatus !== fresh.status) {
+          db.prepare("UPDATE proposals SET status = ?, updated_at = ? WHERE id = ?").run(
+            effectiveStatus,
+            nowIso,
+            fresh.id,
+          );
+        }
+        const nextStatus = transition("proposal", effectiveStatus, "accept");
+        const nextAcceptedAt = fresh.accepted_at || nowIso;
+
         db.prepare(`
           UPDATE proposals
-          SET status = 'accepted',
+          SET status = ?,
               accepted_at = ?,
               pix_txid = COALESCE(NULLIF(pix_txid, ''), ?),
               pix_payload = COALESCE(NULLIF(pix_payload, ''), ?),
               updated_at = ?
           WHERE id = ?
-        `).run(acceptedAt, pix?.txid || "", pix?.payload || "", nowIso, row.id);
+        `).run(nextStatus, nextAcceptedAt, pix?.txid || "", pix?.payload || "", nowIso, fresh.id);
 
-        const history = safeJsonParse(row.patient_stage_history, []);
-        if (row.patient_stage !== "active_patient") {
+        const history = safeJsonParse(fresh.patient_stage_history, []);
+        if (fresh.patient_stage !== "active_patient") {
           history.push({
             stage: "active_patient",
             at: nowIso,
-            note: `Aceitou proposta "${row.title}"`,
+            note: `Aceitou proposta "${fresh.title}"`,
           });
           db.prepare(`
             UPDATE patients
@@ -1570,12 +1638,12 @@ export function createPublicRouter(db) {
                 stage_history_json = ?,
                 updated_at = ?
             WHERE id = ?
-          `).run(row.final_cents, JSON.stringify(history), nowIso, row.patient_id);
+          `).run(fresh.final_cents, JSON.stringify(history), nowIso, fresh.patient_id);
         }
 
         const existingTx = db
           .prepare("SELECT id FROM transactions WHERE proposal_id = ? LIMIT 1")
-          .get(row.id);
+          .get(fresh.id);
         if (!existingTx && pixAmount > 0) {
           db.prepare(`
             INSERT INTO transactions (
@@ -1585,24 +1653,20 @@ export function createPublicRouter(db) {
             ) VALUES (?, ?, ?, ?, ?, 'income', 'plano', ?, ?, 'pix', 'pending', ?, ?, ?, ?)
           `).run(
             makeId("tx"),
-            row.clinic_id,
-            row.patient_id,
-            row.id,
-            row.professional_id,
-            `Entrada Proposta · ${row.title} (${row.patient_name})`,
+            fresh.clinic_id,
+            fresh.patient_id,
+            fresh.id,
+            fresh.professional_id,
+            `Entrada Proposta · ${fresh.title} (${row.patient_name})`,
             pixAmount,
-            pix?.txid || row.pix_txid || "",
-            pix?.payload || row.pix_payload || "",
-            getSaoPauloTodayDateStr(),
+            pix?.txid || fresh.pix_txid || "",
+            pix?.payload || fresh.pix_payload || "",
+            todayStr,
             nowIso,
           );
         }
-
-        db.exec("COMMIT");
-      } catch (txErr) {
-        db.exec("ROLLBACK");
-        throw txErr;
-      }
+        return nextAcceptedAt;
+      });
 
       dispatchWebhookEvent(db, row.clinic_id, "proposal.accepted", {
         proposal_id: row.id,
@@ -1616,7 +1680,7 @@ export function createPublicRouter(db) {
         ok: true,
         action: "accept",
         status: "accepted",
-        acceptedAt: row.accepted_at || nowIso,
+        acceptedAt,
         pix: pix
           ? {
               payload: row.pix_payload || pix.payload,
