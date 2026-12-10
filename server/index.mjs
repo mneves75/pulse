@@ -127,12 +127,13 @@ function createPrecompressedStatic(rootDir) {
     if (!fs.existsSync(compressedPath)) return next();
     appendVary(res, "Accept-Encoding");
     const relCompressed = `${relPath.replace(/^\/+/, "")}.${extSuffix}`;
+    const isHashedAsset = relPath.startsWith("/assets/");
     return res.sendFile(relCompressed, {
       root: rootDir,
       headers: {
         "Content-Type": contentType,
         "Content-Encoding": encoding,
-        "Cache-Control": "public, max-age=3600",
+        "Cache-Control": isHashedAsset ? "public, max-age=31536000, immutable" : "public, max-age=3600",
       },
     });
   };
@@ -251,10 +252,16 @@ export function createApp({
   // Build estatico do frontend (/dist) + SPA fallback
   if (fs.existsSync(DIST_DIR)) {
     app.use(createPrecompressedStatic(DIST_DIR));
+    const distAssetsDir = path.join(DIST_DIR, "assets") + path.sep;
     app.use(
       express.static(DIST_DIR, {
         maxAge: "1h",
         index: false,
+        setHeaders(res, filePath) {
+          if (filePath.startsWith(distAssetsDir)) {
+            res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+          }
+        },
       }),
     );
     const indexHtml = path.join(DIST_DIR, "index.html");
@@ -270,6 +277,7 @@ export function createApp({
       };
       const esc = (t) => String(t || "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
       app.get(/^\/(?!api\/).*/, (req, res) => {
+        res.set("Cache-Control", "no-cache");
         const m = req.path.match(/^\/(?:c\/([^/]+)\/?)?$/);
         if (!m) return res.type("html").send(lerHtml());
         const clinic = m[1]
@@ -283,7 +291,6 @@ export function createApp({
           .replace(/<title>[^<]*<\/title>/, `<title>${titulo}</title>\n    <meta property="og:title" content="${titulo}" />\n    <meta property="og:description" content="${desc}" />`)
           .replace(/<meta name="description" content="[^"]*" \/>/, `<meta name="description" content="${desc}" />`)
           .replace(/<link rel="icon"[^>]*\/>/, (tag) => (/^\/midia\/[\w-]+\/img_[\w-]+\.(png|jpg|webp)$/.test(clinic.logo_url || "") ? `<link rel="icon" href="${esc(clinic.logo_url)}" />` : tag));
-        res.set("Cache-Control", "no-cache");
         return res.type("html").send(html);
       });
     }
