@@ -147,6 +147,18 @@ export function dirSizeBytes(dir) {
   }
 }
 
+export function isPlainObject(val) {
+  return Boolean(val) && typeof val === "object" && !Array.isArray(val);
+}
+
+export function hasNonStringField(obj, keys) {
+  if (!isPlainObject(obj)) return "_body";
+  for (const k of keys) {
+    if (obj[k] !== undefined && obj[k] !== null && typeof obj[k] !== "string") return k;
+  }
+  return null;
+}
+
 // ---------------------------------------------------------------------------
 // Auditoria (LGPD art. 37 / 46): quem fez o que, quando e de onde.
 // ---------------------------------------------------------------------------

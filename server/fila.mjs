@@ -12,7 +12,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { hasAccess, hasClinicalAccess, parseAccesses, ACCESSES } from "./auth.mjs";
 import { hashPassword, makeId, normalizePhoneDigits, safeJsonParse } from "./db.mjs";
-import { audit } from "./security.mjs";
+import { audit, hasNonStringField, isPlainObject } from "./security.mjs";
 import { generatePixQr, makePixTxid } from "./pix.mjs";
 import { addDaysToDateStr, getSaoPauloTodayDateStr, toSaoPauloIso } from "./routes-public.mjs";
 
@@ -679,6 +679,9 @@ export function createFilaRouter(db, { requireAuth, activeClinic, examesDir, ai 
   router.post("/exames", (req, res) => {
     if (!hasAccess(req, "profissional", "enfermagem")) return deny(res);
     const body = req.body || {};
+    if (!isPlainObject(body) || hasNonStringField(body, ["patientId", "appointmentId", "name"])) {
+      return res.status(400).json({ error: "Dados do exame inválidos.", code: "INVALID_INPUT" });
+    }
     const patient = db.prepare("SELECT id FROM patients WHERE id = ? AND clinic_id = ?").get(String(body.patientId || ""), req.clinic.id);
     if (!patient) return res.status(404).json({ error: "Paciente não encontrado.", code: "NOT_FOUND" });
     const names = (Array.isArray(body.names) ? body.names : [body.name])
@@ -763,6 +766,9 @@ export function createFilaRouter(db, { requireAuth, activeClinic, examesDir, ai 
   router.post("/anexos", (req, res) => {
     if (!hasClinicalAccess(req)) return deny(res, "Anexos do atendimento são feitos pela equipe clínica.");
     const body = req.body || {};
+    if (!isPlainObject(body) || hasNonStringField(body, ["patientId", "appointmentId", "title"])) {
+      return res.status(400).json({ error: "Dados do anexo inválidos.", code: "INVALID_INPUT" });
+    }
     const patient = db.prepare("SELECT id FROM patients WHERE id = ? AND clinic_id = ?").get(String(body.patientId || ""), req.clinic.id);
     if (!patient) return res.status(404).json({ error: "Paciente não encontrado.", code: "NOT_FOUND" });
     const appt = body.appointmentId

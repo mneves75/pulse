@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import { createRateLimiter } from "./auth.mjs";
-import { getRateLimitIpKey, isDemoEnabled, origemPublica } from "./security.mjs";
+import { getRateLimitIpKey, hasNonStringField, isDemoEnabled, isPlainObject, origemPublica } from "./security.mjs";
 import { tvChaveDe } from "./fila.mjs";
 import express from "express";
 import {
@@ -658,6 +658,18 @@ export function createPublicRouter(db) {
       }
 
       const body = req.body || {};
+      if (!isPlainObject(body) || (body.patient !== undefined && body.patient !== null && !isPlainObject(body.patient))) {
+        return res.status(400).json({ error: "Formato inválido nos dados do agendamento.", code: "INVALID_INPUT" });
+      }
+      if (
+        hasNonStringField(body, [
+          "patientName", "name", "patientPhone", "phone", "patientEmail", "email",
+          "cpf", "birthDate", "chiefComplaint", "complaint", "serviceId", "professionalId", "startsAt",
+        ]) ||
+        (isPlainObject(body.patient) && hasNonStringField(body.patient, ["name", "phone", "email", "cpf", "birthDate"]))
+      ) {
+        return res.status(400).json({ error: "Formato inválido nos dados do agendamento.", code: "INVALID_INPUT" });
+      }
       const patientInput = body.patient || {};
       const patientName = String(patientInput.name || body.patientName || body.name || "").trim();
       const patientPhoneRaw = String(patientInput.phone || body.patientPhone || body.phone || "").trim();
@@ -1084,6 +1096,9 @@ export function createPublicRouter(db) {
       });
     }
 
+    if (req.body !== undefined && (!isPlainObject(req.body) || hasNonStringField(req.body, ["action", "startsAt", "professionalId", "reason"]))) {
+      return res.status(400).json({ error: "Dados inválidos.", code: "INVALID_INPUT" });
+    }
     const action = String(req.body?.action || "confirm").trim().toLowerCase();
     const nowIso = new Date().toISOString();
 
@@ -1553,6 +1568,9 @@ export function createPublicRouter(db) {
         return res.status(404).json({ error: "Proposta nao encontrada.", code: "PROPOSAL_NOT_FOUND" });
       }
 
+      if (req.body !== undefined && (!isPlainObject(req.body) || hasNonStringField(req.body, ["action", "notes", "question"]))) {
+        return res.status(400).json({ error: "Dados inválidos.", code: "INVALID_INPUT" });
+      }
       const action = String(req.body?.action || "accept").trim().toLowerCase();
       const nowIso = new Date().toISOString();
 

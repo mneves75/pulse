@@ -23,7 +23,9 @@ import {
   getRateLimitIpKey,
   getSessionPolicy,
   getSetupToken,
+  hasNonStringField,
   isDemoEnabled,
+  isPlainObject,
   isSetupTokenRequired,
   lembrarOrigem,
 } from "./security.mjs";
@@ -783,6 +785,9 @@ export function createAuthRouter(db, { rateLimiter = createRateLimiter() } = {})
       });
     }
 
+    if (!isPlainObject(req.body) || hasNonStringField(req.body, ["name", "email", "password", "setupToken"])) {
+      return res.status(400).json({ error: "Dados de cadastro inválidos.", code: "INVALID_INPUT" });
+    }
     const name = String(req.body?.name || "").trim().slice(0, 120);
     const email = String(req.body?.email || "").trim().toLowerCase().slice(0, 160);
     const password = String(req.body?.password || "");
@@ -822,6 +827,9 @@ export function createAuthRouter(db, { rateLimiter = createRateLimiter() } = {})
 
   router.post("/login", async (req, res) => {
     const ip = getRateLimitIpKey(req);
+    if (!isPlainObject(req.body) || hasNonStringField(req.body, ["email", "password", "totpCode"])) {
+      return res.status(400).json({ error: "Dados de login inválidos.", code: "INVALID_INPUT" });
+    }
     const email = String(req.body?.email || "").trim().toLowerCase().slice(0, 160);
     const password = String(req.body?.password || "").slice(0, 256);
     const ipKey = `login-ip:${ip}`;
@@ -962,6 +970,9 @@ export function createAuthRouter(db, { rateLimiter = createRateLimiter() } = {})
     const session = getSessionUser(db, req);
     if (!session) {
       return res.status(401).json({ error: "Faca login para continuar.", code: "UNAUTHORIZED" });
+    }
+    if (!isPlainObject(req.body) || hasNonStringField(req.body, ["currentPassword", "newPassword"])) {
+      return res.status(400).json({ error: "Dados inválidos.", code: "INVALID_INPUT" });
     }
     const current = String(req.body?.currentPassword || "").slice(0, 256);
     const next = String(req.body?.newPassword || "");
