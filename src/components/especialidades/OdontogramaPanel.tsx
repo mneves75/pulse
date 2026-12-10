@@ -8,7 +8,6 @@ import {
   type ToothFace,
   type ToothStatus,
 } from "../../lib/especialidades";
-import "../../styles/especialidades.css";
 
 const Mouth3D = lazy(() => import("./Mouth3D").then((m) => ({ default: m.Mouth3D })));
 

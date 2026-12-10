@@ -2,8 +2,6 @@ import React, { useState } from "react";
 import { CircleExclamationPoint, Bot, Plus, Save, Trash, X } from "lucide-react";
 import { api, ApiError, type WaAgent, type WaTeam } from "../lib/api";
 import { navigate } from "../lib/router";
-import "../styles/setores.css";
-import "../styles/equipes.css";
 
 type Draft = { id?: string; name: string; instructions: string; departmentId: string; active: boolean };
 

@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import "../styles/paginacao.css";
 
 /** Corta a lista em páginas. Volta para a página 1 quando o filtro muda (chave). */
 export function usePaginacao<T>(lista: T[], chave: unknown, porPaginaInicial = 25) {

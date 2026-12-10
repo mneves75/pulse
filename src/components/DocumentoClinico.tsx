@@ -2,7 +2,6 @@ import React, { useMemo, useState } from "react";
 import { Download, Printer, ShieldCheck, X } from "lucide-react";
 import { api } from "../lib/api";
 import { summarizeOdontoLines, type OdontoData } from "../lib/especialidades";
-import "../styles/documento-clinico.css";
 
 export type DocKind = "receita" | "atestado" | "guia" | "relatorio";
 

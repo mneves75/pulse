@@ -28,6 +28,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { api, type AuthUser, type ClinicBrief } from "../lib/api";
+import { Dialog, DialogBackdrop, DialogContent, DialogTitle } from "@ui-sdk/react/dialog";
 import { SPACES, type Access } from "../lib/spaces";
 import { adminPathFor, navigate, type AdminSection } from "../lib/router";
 import { PulsoLogo } from "./PulsoLogo";
@@ -390,9 +391,16 @@ export const AdminShell: React.FC<AdminShellProps> = ({
   };
 
   const groups = (["operacao", "pacientes", "faturamento", "crescimento", "sistema"] as NavDef["group"][]).filter((g) => NAV_ITEMS.some((i) => i.group === g));
+  const clinicStyle = useMemo(() => {
+    const raw = clinic?.primaryColor?.trim();
+    if (raw && /^#[0-9a-fA-F]{6}$/.test(raw)) {
+      return { "--clinic-accent": raw } as React.CSSProperties;
+    }
+    return undefined;
+  }, [clinic?.primaryColor]);
 
   return (
-    <div className={`pulso-shell fx-shell${mini ? " is-mini" : ""}`}>
+    <div className={`pulso-shell fx-shell${mini ? " is-mini" : ""}`} style={clinicStyle}>
       {mobileOpen && (
         <button
           type="button"
@@ -402,24 +410,34 @@ export const AdminShell: React.FC<AdminShellProps> = ({
         />
       )}
 
-      {/* ================= SIDEBAR ESCURA (ESTILO FLUX + MEDIX) ================= */}
       <div className={`pulso-sidebar-wrap fx-sidebar-wrap${mobileOpen ? " is-mobile-open" : ""}`}>
         <aside className="pulso-sidebar fx-sidebar" aria-label="Navegação principal">
           <div className="fx-brand-row">
-            <button
-              type="button"
-              className="fx-brand-btn"
-              onClick={() => {
-                navigate(adminPathFor("dashboard"));
-                setMobileOpen(false);
-              }}
-              title="Pulso — Raio-X do Dia"
-            >
-              <span className="fx-brand-mark" aria-hidden="true">
-                <PulsoLogo size={18} />
+            <label className="px-clinic" title={clinic?.name || "Clínica"}>
+              <span className={`px-clinic-avatar${clinic?.logoUrl ? " has-logo" : ""}`} aria-hidden="true">
+                {clinic?.logoUrl ? <img src={clinic.logoUrl} alt="" /> : getInitials(clinic?.name || user.name)}
               </span>
-              {!mini && <span className="fx-brand-name">Pulso</span>}
-            </button>
+              {!mini && (
+                <span className="px-clinic-meta">
+                  <span className="px-clinic-name">{clinic?.name || "Clínica"}</span>
+                  <span className="px-clinic-sub">{clinic?.specialty || user.email}</span>
+                </span>
+              )}
+              {!mini && clinics.length > 1 && <ChevronDown size={15} className="px-clinic-chev" aria-hidden="true" />}
+              <select
+                className="px-clinic-select"
+                aria-label="Selecionar clínica ativa"
+                value={clinic?.id || ""}
+                onChange={(e) => onSelectClinic(e.target.value)}
+                disabled={clinics.length < 2}
+              >
+                {clinics.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            </label>
             <button
               type="button"
               className="px-icon-btn px-collapse"
@@ -430,32 +448,6 @@ export const AdminShell: React.FC<AdminShellProps> = ({
               {mini ? <ChevronRight size={16} /> : <ChevronLeft size={16} />}
             </button>
           </div>
-
-          <label className="px-clinic" title={clinic?.name}>
-            <span className={`px-clinic-avatar${clinic?.logoUrl ? " has-logo" : ""}`} aria-hidden="true">
-              {clinic?.logoUrl ? <img src={clinic.logoUrl} alt="" /> : getInitials(clinic?.name || user.name)}
-            </span>
-            {!mini && (
-              <span className="px-clinic-meta">
-                <span className="px-clinic-name">{clinic?.name || "Clínica"}</span>
-                <span className="px-clinic-sub">{clinic?.specialty || user.email}</span>
-              </span>
-            )}
-            {!mini && clinics.length > 1 && <ChevronDown size={15} className="px-clinic-chev" aria-hidden="true" />}
-            <select
-              className="px-clinic-select"
-              aria-label="Selecionar clínica ativa"
-              value={clinic?.id || ""}
-              onChange={(e) => onSelectClinic(e.target.value)}
-              disabled={clinics.length < 2}
-            >
-              {clinics.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-          </label>
 
           <button
             type="button"
@@ -549,56 +541,68 @@ export const AdminShell: React.FC<AdminShellProps> = ({
             ))}
           </nav>
 
-          <div className="px-foot">
-            {tvOk && (
-            <a
-              href={`/tv/${clinicSlug}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="px-icon-btn"
-              title="Abrir Modo TV da Recepção"
-              aria-label="Abrir Modo TV da Recepção"
-            >
-              <Tv size={16} strokeWidth={1.9} />
-            </a>
+          <div className="px-foot-wrap">
+            <div className="px-foot">
+              {tvOk && (
+              <a
+                href={`/tv/${clinicSlug}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-icon-btn"
+                title="Abrir Modo TV da Recepção"
+                aria-label="Abrir Modo TV da Recepção"
+              >
+                <Tv size={16} strokeWidth={1.9} />
+              </a>
+              )}
+              <a
+                href={`/c/${clinicSlug}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-icon-btn"
+                title="Abrir site público da clínica"
+                aria-label="Abrir site público da clínica"
+              >
+                <ExternalLink size={16} strokeWidth={1.9} />
+              </a>
+              <button
+                type="button"
+                className="px-icon-btn"
+                onClick={onToggleTheme}
+                title={theme === "dark" ? "Ativar tema claro" : "Ativar tema escuro"}
+                aria-label={theme === "dark" ? "Ativar tema claro" : "Ativar tema escuro"}
+              >
+                {theme === "dark" ? <Sun size={16} strokeWidth={1.9} /> : <Moon size={16} strokeWidth={1.9} />}
+              </button>
+              <button type="button" className="px-icon-btn" onClick={onLogout} title="Sair do painel" aria-label="Sair do painel">
+                <LogOut size={16} strokeWidth={1.9} />
+              </button>
+            </div>
+            {!mini && (
+              <a
+                href={adminPathFor("dashboard")}
+                className="px-pulso-subtle"
+                onClick={(e) => {
+                  e.preventDefault();
+                  navigate(adminPathFor("dashboard"));
+                  setMobileOpen(false);
+                }}
+              >
+                <PulsoLogo size={10} />
+                <span>Pulso Odonto</span>
+              </a>
             )}
-            <a
-              href={`/c/${clinicSlug}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="px-icon-btn"
-              title="Abrir site público da clínica"
-              aria-label="Abrir site público da clínica"
-            >
-              <ExternalLink size={16} strokeWidth={1.9} />
-            </a>
-            <button
-              type="button"
-              className="px-icon-btn"
-              onClick={onToggleTheme}
-              title={theme === "dark" ? "Ativar tema claro" : "Ativar tema escuro"}
-              aria-label={theme === "dark" ? "Ativar tema claro" : "Ativar tema escuro"}
-            >
-              {theme === "dark" ? <Sun size={16} strokeWidth={1.9} /> : <Moon size={16} strokeWidth={1.9} />}
-            </button>
-            <button type="button" className="px-icon-btn" onClick={onLogout} title="Sair do painel" aria-label="Sair do painel">
-              <LogOut size={16} strokeWidth={1.9} />
-            </button>
           </div>
         </aside>
       </div>
 
-      {/* ================= CANVAS PRINCIPAL ================= */}
       <div className="fx-content-col">
         <header className="px-mobile-bar">
           <button type="button" className="px-icon-btn" onClick={() => setMobileOpen(true)} aria-label="Abrir navegação">
             <Menu size={18} strokeWidth={1.9} />
           </button>
           <span className="px-mobile-title">
-            <span className="fx-brand-mark" aria-hidden="true">
-              <PulsoLogo size={15} />
-            </span>
-            {activeNav.label}
+            {clinic?.name || activeNav.label}
           </span>
           <button
             type="button"
@@ -618,77 +622,68 @@ export const AdminShell: React.FC<AdminShellProps> = ({
         </main>
       </div>
 
-      {/* ================= COMMAND PALETTE (CTRL+K) ================= */}
-      {cmdOpen && (
-        <div
-          className="cmd-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Busca rápida e comandos"
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget) setCmdOpen(false);
-          }}
-        >
-          <div className="cmd-dialog">
-            <div className="cmd-search-bar">
-              <Search size={18} strokeWidth={1.9} />
-              <input
-                ref={cmdInputRef}
-                className="cmd-input"
-                type="text"
-                placeholder={space === "gestao" ? "Paciente, tela, clínica ou ação..." : "Paciente ou tela..."}
-                value={cmdQuery}
-                onChange={(e) => setCmdQuery(e.target.value)}
-                onKeyDown={handleCmdKeyDown}
-              />
-              <button
-                type="button"
-                className="pulso-icon-btn"
-                onClick={() => setCmdOpen(false)}
-                aria-label="Fechar busca rápida"
-              >
-                <X size={16} strokeWidth={1.8} />
-              </button>
-            </div>
-
-            <div className="cmd-list" role="listbox">
-              {commandActions.length === 0 ? (
-                <div style={{ padding: "24px 16px", color: "var(--tinta-2)" }}>
-                  Nada encontrado para "{cmdQuery}".
-                </div>
-              ) : (
-                commandActions.map((act, idx) => (
-                  <button
-                    key={act.id}
-                    type="button"
-                    role="option"
-                    aria-selected={idx === cmdIndex}
-                    className={`cmd-item${idx === cmdIndex ? " is-selected" : ""}`}
-                    onMouseEnter={() => setCmdIndex(idx)}
-                    onClick={() => {
-                      act.run();
-                      setCmdOpen(false);
-                    }}
-                  >
-                    <span className="cmd-item-left">
-                      <span style={{ display: "flex", flexDirection: "column" }}>
-                        <strong>{act.label}</strong>
-                        <span className="cmd-item-sub">{act.sub}</span>
-                      </span>
-                    </span>
-                    <span className="badge badge-neutro">{act.group}</span>
-                  </button>
-                ))
-              )}
-            </div>
-
-            <div className="cmd-footer">
-              <span>Use ↑ ↓ para navegar e Enter para abrir</span>
-              <span className="mono">Esc fecha</span>
-            </div>
+      <Dialog open={cmdOpen} onOpenChange={setCmdOpen}>
+        <DialogBackdrop className="cmd-backdrop" />
+        <DialogContent className="cmd-dialog" aria-label="Busca rápida e comandos">
+          <DialogTitle className="sr-only">Busca rápida e comandos</DialogTitle>
+          <div className="cmd-search-bar">
+            <Search size={18} strokeWidth={1.9} aria-hidden="true" />
+            <input
+              ref={cmdInputRef}
+              className="cmd-input"
+              type="text"
+              placeholder={space === "gestao" ? "Paciente, tela, clínica ou ação..." : "Paciente ou tela..."}
+              value={cmdQuery}
+              onChange={(e) => setCmdQuery(e.target.value)}
+              onKeyDown={handleCmdKeyDown}
+            />
+            <button
+              type="button"
+              className="pulso-icon-btn"
+              onClick={() => setCmdOpen(false)}
+              aria-label="Fechar busca rápida"
+            >
+              <X size={16} strokeWidth={1.8} />
+            </button>
           </div>
-        </div>
-      )}
+
+          <div className="cmd-list" role="listbox">
+            {commandActions.length === 0 ? (
+              <div style={{ padding: "24px 16px", color: "var(--tinta-2)" }}>
+                Nada encontrado para "{cmdQuery}".
+              </div>
+            ) : (
+              commandActions.map((act, idx) => (
+                <button
+                  key={act.id}
+                  type="button"
+                  role="option"
+                  aria-selected={idx === cmdIndex}
+                  className={`cmd-item${idx === cmdIndex ? " is-selected" : ""}`}
+                  onMouseEnter={() => setCmdIndex(idx)}
+                  onClick={() => {
+                    act.run();
+                    setCmdOpen(false);
+                  }}
+                >
+                  <span className="cmd-item-left">
+                    <span style={{ display: "flex", flexDirection: "column" }}>
+                      <strong>{act.label}</strong>
+                      <span className="cmd-item-sub">{act.sub}</span>
+                    </span>
+                  </span>
+                  <span className="badge badge-neutro">{act.group}</span>
+                </button>
+              ))
+            )}
+          </div>
+
+          <div className="cmd-footer">
+            <span>Use ↑ ↓ para navegar e Enter para abrir</span>
+            <span className="mono">Esc fecha</span>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 };

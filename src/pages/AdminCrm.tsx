@@ -1,4 +1,5 @@
-import React, { Suspense, lazy, useCallback, useEffect, useMemo, useState } from "react";
+import React, { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { Dialog, DialogBackdrop, DialogContent, DialogTitle } from "@ui-sdk/react/dialog";
 import {
   TriangleExclamationPoint,
   ChevronLeft,
@@ -178,7 +179,6 @@ export const AdminCrm: React.FC<{
     <div className="crm-page">
       <div className="page-head">
         <div>
-          <span className="page-eyebrow">Funil Comercial & Prontuário</span>
           <h1 className="page-title">CRM Kanban</h1>
           <p className="page-sub">
             Arraste pacientes entre etapas, acompanhe o dinheiro em jogo por coluna e abra a Ficha 360° com odontograma e CID-10.
@@ -230,8 +230,20 @@ export const AdminCrm: React.FC<{
       </div>
 
       {loading && !data ? (
-        <div className="panel" style={{ padding: 28, color: "var(--tinta-2)" }}>
-          Carregando quadro Kanban...
+        <div className="crm-board-scroll" aria-busy="true">
+          <div className="crm-board">
+            {[0, 1, 2, 3, 4].map((i) => (
+              <section key={i} className="crm-col" style={{ minHeight: 420 }}>
+                <div className="crm-col-head">
+                  <span className="sk sk-line w-48" />
+                </div>
+                <div className="crm-col-list">
+                  <div className="sk sk-card" />
+                  <div className="sk sk-card" />
+                </div>
+              </section>
+            ))}
+          </div>
         </div>
       ) : (
         <div className="crm-board-scroll">
@@ -373,85 +385,79 @@ export const AdminCrm: React.FC<{
         </div>
       )}
 
-      {newOpen && (
-        <div
-          className="drawer-backdrop"
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget) setNewOpen(false);
-          }}
-        >
-          <div className="drawer" role="dialog" aria-modal="true" aria-label="Novo paciente">
-            <div className="drawer-head">
-              <h2>Novo paciente no CRM</h2>
-              <button type="button" className="pulso-icon-btn" onClick={() => setNewOpen(false)}>
-                <X size={18} />
-              </button>
-            </div>
-            <form className="drawer-body" onSubmit={handleCreatePatient} style={{ display: "grid", gap: 12 }}>
-              <div>
-                <label className="field-label">Nome completo *</label>
-                <input
-                  className="input"
-                  required
-                  value={newForm.name}
-                  onChange={(e) => setNewForm({ ...newForm, name: e.target.value })}
-                />
-              </div>
-              <div>
-                <label className="field-label">WhatsApp</label>
-                <input
-                  className="input mono"
-                  placeholder="5511999990000"
-                  value={newForm.phone}
-                  onChange={(e) => setNewForm({ ...newForm, phone: e.target.value })}
-                />
-              </div>
-              <div>
-                <label className="field-label">E-mail</label>
-                <input
-                  className="input"
-                  value={newForm.email}
-                  onChange={(e) => setNewForm({ ...newForm, email: e.target.value })}
-                />
-              </div>
-              <div>
-                <label className="field-label">Etapa inicial</label>
-                <select
-                  className="select"
-                  value={newForm.stage}
-                  onChange={(e) => setNewForm({ ...newForm, stage: e.target.value })}
-                >
-                  {stages.map((s) => (
-                    <option key={s.key} value={s.key}>
-                      {s.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="field-label">Valor potencial (R$)</label>
-                <input
-                  className="input mono"
-                  value={newForm.estimatedValueReais}
-                  onChange={(e) => setNewForm({ ...newForm, estimatedValueReais: e.target.value })}
-                />
-              </div>
-              <div>
-                <label className="field-label">Queixa / Interesse</label>
-                <textarea
-                  className="textarea"
-                  rows={2}
-                  value={newForm.chiefComplaint}
-                  onChange={(e) => setNewForm({ ...newForm, chiefComplaint: e.target.value })}
-                />
-              </div>
-              <button type="submit" className="btn btn-primary">
-                <Plus size={15} /> Salvar paciente
-              </button>
-            </form>
+      <Dialog open={newOpen} onOpenChange={setNewOpen}>
+        <DialogBackdrop className="drawer-backdrop" />
+        <DialogContent className="drawer" aria-label="Novo paciente">
+          <div className="drawer-head">
+            <DialogTitle>Novo paciente no CRM</DialogTitle>
+            <button type="button" className="pulso-icon-btn" onClick={() => setNewOpen(false)} aria-label="Fechar">
+              <X size={18} />
+            </button>
           </div>
-        </div>
-      )}
+          <form className="drawer-body" onSubmit={handleCreatePatient} style={{ display: "grid", gap: 12 }}>
+            <div>
+              <label className="field-label">Nome completo *</label>
+              <input
+                className="input"
+                required
+                value={newForm.name}
+                onChange={(e) => setNewForm({ ...newForm, name: e.target.value })}
+              />
+            </div>
+            <div>
+              <label className="field-label">WhatsApp</label>
+              <input
+                className="input mono"
+                placeholder="5511999990000"
+                value={newForm.phone}
+                onChange={(e) => setNewForm({ ...newForm, phone: e.target.value })}
+              />
+            </div>
+            <div>
+              <label className="field-label">E-mail</label>
+              <input
+                className="input"
+                value={newForm.email}
+                onChange={(e) => setNewForm({ ...newForm, email: e.target.value })}
+              />
+            </div>
+            <div>
+              <label className="field-label">Etapa inicial</label>
+              <select
+                className="select"
+                value={newForm.stage}
+                onChange={(e) => setNewForm({ ...newForm, stage: e.target.value })}
+              >
+                {stages.map((s) => (
+                  <option key={s.key} value={s.key}>
+                    {s.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="field-label">Valor potencial (R$)</label>
+              <input
+                className="input mono"
+                value={newForm.estimatedValueReais}
+                onChange={(e) => setNewForm({ ...newForm, estimatedValueReais: e.target.value })}
+              />
+            </div>
+            <div>
+              <label className="field-label">Queixa / Interesse</label>
+              <textarea
+                className="textarea"
+                rows={2}
+                value={newForm.chiefComplaint}
+                onChange={(e) => setNewForm({ ...newForm, chiefComplaint: e.target.value })}
+              />
+            </div>
+            <button type="submit" className="btn btn-primary">
+              <Plus size={15} /> Salvar paciente
+            </button>
+          </form>
+        </DialogContent>
+      </Dialog>
 
       {selectedPatientId && (
         <Suspense fallback={null}>

@@ -147,7 +147,6 @@ export const AdminSiteStudio: React.FC<{
     <div style={{ display: "grid", gap: 16 }}>
       <div className="page-head">
         <div>
-          <span className="page-eyebrow">Mini-PageCraft Ao Vivo</span>
           <h1 className="page-title">Estúdio do site</h1>
           <p className="page-sub">
             Edite headline, paleta, chave Pix, procedimentos e equipe vendo a Landing Page pública atualizar ao lado.

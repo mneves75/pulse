@@ -5,7 +5,6 @@ import { SPACES, type Access } from "../lib/spaces";
 import { startVerComo } from "../lib/ver-como";
 import { DadosProfissional, dadosDe } from "./DadosProfissional";
 import { especialidadeOdonto } from "../lib/especialidades";
-import "../styles/dados-profissional.css";
 
 const ORDER: Access[] = ["recepcao", "enfermagem", "profissional", "gestao"];
 const VER_COMO: Array<"recepcao" | "enfermagem" | "profissional"> = ["recepcao", "enfermagem", "profissional"];
@@ -720,7 +719,7 @@ export const AcessosPanel: React.FC<{
                             <td style={{ padding: "6px 8px" }}><code>{row.action}</code></td>
                             <td style={{ padding: "6px 8px" }}><code>{row.method} {row.path}</code></td>
                             <td style={{ padding: "6px 8px" }}>{row.status}</td>
-                            <td style={{ padding: "6px 8px", whiteSpace: "nowrap", fontSize: 11, color: "#64748b" }}>
+                            <td style={{ padding: "6px 8px", whiteSpace: "nowrap", fontSize: 12, color: "#64748b" }}>
                               {row.seq ? <code>#{row.seq} · {(row.entryHash || "").slice(0, 8)}</code> : "—"}
                             </td>
                             <td style={{ padding: "6px 8px", color: "#475569" }}>{detailParts.join(" · ") || "—"}</td>

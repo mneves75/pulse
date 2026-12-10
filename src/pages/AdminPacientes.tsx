@@ -1,6 +1,7 @@
 import { Paginacao, usePaginacao } from "../components/Paginacao";
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useState } from "react";
 import { Download, LoaderCircle, MessageCircle, Search, UserRound } from "lucide-react";
+import { Tabs, TabsList, TabsTab } from "@ui-sdk/react/tabs";
 import {
   api,
   ApiError,
@@ -10,10 +11,7 @@ import {
   type PatientListItem,
 } from "../lib/api";
 import { navigate } from "../lib/router";
-import { ClinicStat, type ClinicTone } from "../components/ClinicStat";
-import type { ClinicIconName } from "../lib/clinic-icons";
 import { formatPhoneBr } from "../lib/phone";
-import "../styles/whatsapp.css";
 
 const PatientDrawer360 = lazy(() =>
   import("../components/PatientDrawer360").then((m) => ({ default: m.PatientDrawer360 })),
@@ -72,13 +70,13 @@ function csvCell(v: unknown): string {
   return /[";\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
-const SEGMENTS: { id: Segment; label: string; hint: string; icon: ClinicIconName; tone: ClinicTone }[] = [
-  { id: "todos", label: "Todos", hint: "Base completa", icon: "usersThree", tone: "azul" },
-  { id: "leads", label: "Leads", hint: "Ainda sem consulta", icon: "userPlus", tone: "lilas" },
-  { id: "recorrentes", label: "Recorrentes", hint: "2+ consultas", icon: "repeat", tone: "menta" },
-  { id: "em_risco", label: "Em risco", hint: `Sem vir há ${RISK_DAYS}+ dias`, icon: "hourglass", tone: "ambar" },
-  { id: "novos", label: "Novos", hint: "Entraram em 30 dias", icon: "sparkle", tone: "agua" },
-  { id: "whatsapp", label: "No WhatsApp", hint: "Já conversaram", icon: "chat", tone: "menta" },
+const SEGMENTS: { id: Segment; label: string }[] = [
+  { id: "todos", label: "Todos" },
+  { id: "leads", label: "Leads" },
+  { id: "recorrentes", label: "Recorrentes" },
+  { id: "em_risco", label: "Em risco" },
+  { id: "novos", label: "Novos" },
+  { id: "whatsapp", label: "No WhatsApp" },
 ];
 
 export const AdminPacientes: React.FC<{ context: AdminContextResponse; onRefreshContext?: () => void; initialOpenId?: string | null }> = ({
@@ -215,13 +213,11 @@ export const AdminPacientes: React.FC<{ context: AdminContextResponse; onRefresh
     <div className="wa-page pc-page">
       <div className="page-head">
         <div className="page-head-copy">
-          <span className="page-eyebrow">Operação</span>
           <h1 className="page-title">Pacientes</h1>
-          <p className="page-sub">Toda a base da clínica: quem é lead, quem volta, quem sumiu e quem já está no WhatsApp.</p>
         </div>
         <div className="page-actions">
           <button type="button" className="btn btn-secondary" onClick={exportCsv} disabled={!visible.length}>
-            <Download size={16} /> Exportar planilha
+            <Download size={16} aria-hidden="true" /> Exportar planilha
           </button>
         </div>
       </div>
@@ -232,21 +228,16 @@ export const AdminPacientes: React.FC<{ context: AdminContextResponse; onRefresh
         </div>
       )}
 
-      <div className="pc-segments" role="tablist" aria-label="Segmentos">
-        {SEGMENTS.map((s) => (
-          <ClinicStat
-            key={s.id}
-            icon={s.icon}
-            tone={s.tone}
-            label={s.label}
-            value={patients ? counts[s.id] : "—"}
-            sub={s.hint}
-            active={segment === s.id}
-            onClick={() => setSegment(s.id)}
-            className="pc-seg"
-          />
-        ))}
-      </div>
+      <Tabs value={segment} onValueChange={(v) => v && setSegment(v as Segment)}>
+        <TabsList aria-label="Segmentos">
+          {SEGMENTS.map((s) => (
+            <TabsTab key={s.id} value={s.id}>
+              <span>{s.label}</span>
+              <span className="seg-tab-count">{patients ? counts[s.id] : "—"}</span>
+            </TabsTab>
+          ))}
+        </TabsList>
+      </Tabs>
 
       <div className="pc-toolbar">
         <label className="pc-search">

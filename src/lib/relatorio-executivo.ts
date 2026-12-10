@@ -25,7 +25,6 @@ type DonutItem = { label: string; value: number; color: string };
 type BarItem = { label: string; value: number; formatted?: string };
 
 type ReportSection = {
-  kicker: string;
   title: string;
   kpis?: KpiItem[];
   donut?: { title: string; items: DonutItem[]; centerLabel?: string; centerValue?: string };
@@ -156,7 +155,6 @@ export function buildExecutiveReportHtml(spec: ExecutiveReportSpec): string {
       <rect x="15" y="15" width="48" height="48" rx="8" fill="${TEAL}" opacity="0.22" transform="rotate(45 39 39)" />
       <rect x="27" y="27" width="48" height="48" rx="8" fill="${TEAL}" opacity="0.34" transform="rotate(45 51 51)" />
     </svg>
-    <div class="cover-kicker">${escapeHtml(spec.workspaceName.toUpperCase())} · RELATÓRIO EXECUTIVO</div>
     <h1 class="cover-title">${escapeHtml(spec.reportTitle)}</h1>
     <p class="cover-sub">${escapeHtml(spec.subtitle)}</p>
     <div class="cover-meta">
@@ -181,13 +179,12 @@ export function buildExecutiveReportHtml(spec: ExecutiveReportSpec): string {
         <div class="page-header">
           <div class="page-header-row">
             <span>${escapeHtml(spec.workspaceName.toUpperCase())} — GESTÃO DA CLÍNICA</span>
-            <span>${escapeHtml(sec.kicker)}</span>
+            <span>${escapeHtml(sec.title)}</span>
           </div>
           <div class="sep"></div>
         </div>
 
         <div class="sec-title">
-          <div class="sec-kicker">${escapeHtml(sec.kicker)}</div>
           <h2>${escapeHtml(sec.title)}</h2>
         </div>
 
@@ -242,7 +239,7 @@ export function buildExecutiveReportHtml(spec: ExecutiveReportSpec): string {
       padding: 0;
       background: #e2e8f0;
       color: ${TEXT_PRIMARY};
-      font-family: 'Plus Jakarta Sans', Inter, system-ui, -apple-system, sans-serif;
+      font-family: 'Manrope', system-ui, -apple-system, sans-serif;
       -webkit-print-color-adjust: exact;
       print-color-adjust: exact;
     }
@@ -262,7 +259,6 @@ export function buildExecutiveReportHtml(spec: ExecutiveReportSpec): string {
     .page.last { page-break-after: auto; }
     .cover { justify-content: center; padding-left: 24mm; }
     .cover-bar { position: absolute; left: 0; top: 0; bottom: 0; width: 10mm; background: ${TEAL}; }
-    .cover-kicker { font-size: 10px; font-weight: 700; letter-spacing: 2px; color: ${TEAL}; text-transform: uppercase; margin-bottom: 10px; }
     .cover-title { font-size: 32px; font-weight: 800; letter-spacing: -0.6px; margin: 0 0 12px; color: ${TEXT_PRIMARY}; line-height: 1.15; }
     .cover-sub { font-size: 14px; color: ${TEXT_SECONDARY}; margin: 0 0 32px; max-width: 56ch; line-height: 1.55; }
     .cover-meta { display: grid; grid-template-columns: 1fr 1fr; gap: 16px 24px; padding-top: 20px; border-top: 1px solid ${BORDER_SEP}; }
@@ -270,8 +266,7 @@ export function buildExecutiveReportHtml(spec: ExecutiveReportSpec): string {
     .cover-meta strong { display: block; font-size: 13px; color: ${TEXT_PRIMARY}; margin-top: 3px; }
     .page-header-row { display: flex; justify-content: space-between; font-size: 9px; color: ${TEXT_LABEL}; font-weight: 600; letter-spacing: 0.4px; }
     .sep { height: 1px; background: ${BORDER_SEP}; margin-top: 7px; }
-    .sec-title { border-left: 3px solid ${TEAL}; padding-left: 12px; }
-    .sec-kicker { font-size: 9.5px; letter-spacing: 1.8px; color: ${TEAL}; text-transform: uppercase; font-weight: 700; }
+    .sec-title { border-bottom: 1px solid ${BORDER_SEP}; padding-bottom: 6px; }
     .sec-title h2 { margin: 2px 0 0; font-size: 21px; font-weight: 800; letter-spacing: -0.4px; color: ${TEXT_PRIMARY}; }
     .kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
     .kpi { border: 1px solid ${BORDER_SEP}; border-radius: 10px; padding: 12px; background: ${BG_SUBTLE}; }
@@ -289,7 +284,7 @@ export function buildExecutiveReportHtml(spec: ExecutiveReportSpec): string {
     tbody td { padding: 8px 10px; border-bottom: 1px solid ${BORDER_SEP}; color: ${TEXT_PRIMARY}; font-variant-numeric: tabular-nums; }
     th.r, td.r { text-align: right; }
     td.nw { white-space: nowrap; }
-    .insights { margin-top: auto; padding: 14px 18px; background: ${BG_SUBTLE}; border-radius: 0 8px 8px 0; border-left: 3px solid ${TEAL}; }
+    .insights { margin-top: auto; padding: 14px 18px; background: ${BG_SUBTLE}; border-radius: 6px; border: 1px solid ${BORDER_SEP}; }
     .insights-title { font-size: 9.5px; font-weight: 800; letter-spacing: 1.4px; color: ${TEAL}; margin-bottom: 6px; }
     .insights p { margin: 0 0 5px; font-size: 11.5px; color: ${TEXT_SECONDARY}; line-height: 1.55; display: flex; gap: 8px; }
     .insights p span:first-child { color: ${TEAL}; }
@@ -342,7 +337,6 @@ export function buildMonthReportSpec(r: MonthReport, clinicName: string): Execut
     periodLabel: `${r.label[0].toUpperCase()}${r.label.slice(1)} (comparado a ${r.previous.label})`,
     sections: [
       {
-        kicker: "SEÇÃO 01 · ATENDIMENTOS",
         title: "Agenda do mês e faltas",
         kpis: [
           { label: "Atendimentos feitos", value: num(s.completed), sub: `${num(s.scheduled)} horários marcados`, ...vs(s.completed, p.completed) },
@@ -377,7 +371,6 @@ export function buildMonthReportSpec(r: MonthReport, clinicName: string): Execut
         ],
       },
       {
-        kicker: "SEÇÃO 02 · FATURAMENTO",
         title: "Dinheiro do mês",
         kpis: [
           { label: "Recebido", value: money(s.receivedCents), sub: "Pelo dia em que entrou", ...vs(s.receivedCents, p.receivedCents) },
@@ -412,7 +405,6 @@ export function buildMonthReportSpec(r: MonthReport, clinicName: string): Execut
         ].filter(Boolean),
       },
       {
-        kicker: "SEÇÃO 03 · EQUIPE E PAGADORES",
         title: "Repasse e quem pagou",
         kpis: [
           { label: "Produção", value: money(s.producedCents), sub: "Valor dos atendimentos feitos", ...vs(s.producedCents, p.producedCents) },

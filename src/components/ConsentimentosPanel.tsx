@@ -288,11 +288,11 @@ export const ConsentimentosPanel: React.FC<{ patientId: string }> = ({ patientId
                         {cur.status === "granted" ? <CircleCheck size={13} /> : <CircleX size={13} />}
                         {st?.text || cur.status} · v{cur.termVersion}
                       </div>
-                      <div style={{ color: "#64748b", fontSize: 11, marginTop: 2 }}>
+                      <div style={{ color: "#64748b", fontSize: 12, marginTop: 2 }}>
                         {fmtDate(cur.recordedAt)} · {cur.evidenceChannel}
                       </div>
                       {cur.scopeDetail && (
-                        <div style={{ color: "#334155", fontSize: 11, marginTop: 2 }}>{cur.scopeDetail}</div>
+                        <div style={{ color: "#334155", fontSize: 12, marginTop: 2 }}>{cur.scopeDetail}</div>
                       )}
                     </>
                   ) : (

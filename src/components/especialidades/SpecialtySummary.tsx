@@ -1,7 +1,6 @@
 import React from "react";
 import { FaceSlightlySmiling } from "lucide-react";
 import { summarizeOdontoLines, type OdontoData } from "../../lib/especialidades";
-import "../../styles/especialidades.css";
 
 /** Resumo do odontograma de uma evolução (dentes com achado e anamnese). */
 export const SpecialtySummary: React.FC<{ specialtyData?: OdontoData }> = ({ specialtyData }) => {

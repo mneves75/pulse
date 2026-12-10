@@ -1,6 +1,8 @@
 import { FormaPagamento } from "../components/FormaPagamento";
 import { AssistenteIa } from "../components/AssistenteIa";
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useState } from "react";
+import { Tabs, TabsList, TabsTab } from "@ui-sdk/react/tabs";
+import { Dialog, DialogBackdrop, DialogContent, DialogTitle } from "@ui-sdk/react/dialog";
 import {
   BellRing,
   CalendarPlus,
@@ -232,7 +234,7 @@ export const AdminAtendimentos: React.FC<{
     }
     return (
       <div className="page at-page at-page-atend">
-        <Suspense fallback={<div className="panel" style={{ padding: 28 }}><p className="panel-title">Carregando prontuário...</p></div>}>
+        <Suspense fallback={<div className="panel" style={{ minHeight: 420, padding: 24 }}>Abrindo prontuário…</div>}>
           <PatientDrawer360
             asPage
             patientId={item.patient.id}
@@ -259,38 +261,26 @@ export const AdminAtendimentos: React.FC<{
     <div className="page at-page">
       <div className="page-head">
         <div className="page-head-copy">
-          <span className={`page-eyebrow at-eyebrow c-${sp.color}`}>
-            <span className="px-space-dot" aria-hidden="true" />
-            {sp.label}
-          </span>
           <h1 className="page-title">{space === "profissional" ? "Minha fila" : "Atendimentos do dia"}</h1>
-          <p className="page-sub">
-            {fila ? hojeLongo(fila.date) : "…"}
-            {space === "recepcao" && " · quem chegou, quem espera e o que fazer depois da consulta."}
-            {space === "enfermagem" && " · quem chegou, quem está na cadeira e quem é o próximo."}
-            {space === "profissional" && " · chame, atenda e finalize. A recepção cuida do resto."}
-            {space === "gestao" && " · a fila inteira, do jeito que cada equipe vê."}
-          </p>
+          <p className="page-sub">{fila ? hojeLongo(fila.date) : "Carregando fila do dia"}</p>
         </div>
         <div className="page-actions">
           {accesses.includes("profissional") && space !== "recepcao" && (
-            <div className="seg-tabs at-mine" role="tablist" aria-label="De quem é a fila">
-              <button type="button" role="tab" aria-selected={mine} className={`seg-tab${mine ? " is-active" : ""}`} onClick={() => setMine(true)}>
-                Minha fila
-              </button>
-              <button type="button" role="tab" aria-selected={!mine} className={`seg-tab${!mine ? " is-active" : ""}`} onClick={() => setMine(false)}>
-                Todos
-              </button>
-            </div>
+            <Tabs value={mine ? "mine" : "all"} onValueChange={(v) => v && setMine(v === "mine")}>
+              <TabsList aria-label="De quem é a fila">
+                <TabsTab value="mine">Minha fila</TabsTab>
+                <TabsTab value="all">Todos</TabsTab>
+              </TabsList>
+            </Tabs>
           )}
           {(space === "gestao" || space === "recepcao") && (
             <a className="btn btn-secondary" href={`/tv/${context.clinic.slug}`} target="_blank" rel="noopener noreferrer">
-              <Tv size={16} /> TV
+              <Tv size={16} aria-hidden="true" /> TV
             </a>
           )}
           {desk && canAct.chegou && (
             <button type="button" className="btn btn-primary" onClick={() => setAddOpen(true)}>
-              <UserPlus size={16} /> Adicionar à fila
+              <UserPlus size={16} aria-hidden="true" /> Adicionar à fila
             </button>
           )}
         </div>
@@ -328,8 +318,8 @@ export const AdminAtendimentos: React.FC<{
           value={counts.atendidos}
           total={counts.todos || undefined}
           sub={counts.naoAguardou ? `${counts.naoAguardou} não aguardou` : "nenhuma desistência"}
-          ring={counts.todos ? counts.atendidos / counts.todos : 0}
-          ringLabel={counts.todos ? `${Math.round((counts.atendidos / counts.todos) * 100)}%` : "0%"}
+          bar={counts.todos ? counts.atendidos / counts.todos : 0}
+          barLabel={counts.todos ? `${Math.round((counts.atendidos / counts.todos) * 100)}%` : "0%"}
           active={filtro === "atendidos"}
           onClick={() => setFiltro("atendidos")}
         />
@@ -357,24 +347,30 @@ export const AdminAtendimentos: React.FC<{
       <div className={`at-grid${desk || doctor ? "" : " is-single"}`}>
         <section className="panel at-fila" aria-label="Fila">
           <div className="at-fila-head">
-            <div className="seg-tabs" role="tablist" aria-label="Filtrar fila">
-              {(
-                [
-                  ["clinica", "Na clínica", counts.clinica],
-                  ["agendados", "Agendados", counts.agendados],
-                  ["atendidos", "Atendidos", counts.atendidos + counts.naoAguardou],
-                  ["todos", "Todos", counts.todos],
-                ] as Array<[Filtro, string, number]>
-              ).map(([k, label, n]) => (
-                <button key={k} type="button" role="tab" aria-selected={filtro === k} className={`seg-tab${filtro === k ? " is-active" : ""}`} onClick={() => setFiltro(k)}>
-                  {label} <span className="at-count">{n}</span>
-                </button>
-              ))}
-            </div>
+            <Tabs value={filtro} onValueChange={(v) => v && setFiltro(v as Filtro)}>
+              <TabsList aria-label="Filtrar fila">
+                {(
+                  [
+                    ["clinica", "Na clínica", counts.clinica],
+                    ["agendados", "Agendados", counts.agendados],
+                    ["atendidos", "Atendidos", counts.atendidos + counts.naoAguardou],
+                    ["todos", "Todos", counts.todos],
+                  ] as Array<[Filtro, string, number]>
+                ).map(([k, label, n]) => (
+                  <TabsTab key={k} value={k}>
+                    {label} <span className="at-count">{n}</span>
+                  </TabsTab>
+                ))}
+              </TabsList>
+            </Tabs>
           </div>
 
           {!fila ? (
-            <div className="at-empty">Carregando a fila…</div>
+            <div style={{ padding: "12px 16px", display: "grid", gap: 10 }} aria-busy="true">
+              <div className="sk sk-row" />
+              <div className="sk sk-row" />
+              <div className="sk sk-row" />
+            </div>
           ) : visiveis.length === 0 ? (
             <div className="at-empty">
               <Clock3 size={22} />
@@ -482,6 +478,26 @@ export const AdminAtendimentos: React.FC<{
 
         {(desk || doctor) && (
           <aside className="at-side">
+            {desk && !caixa && (
+              <section className="panel at-caixa" aria-label="Caixa de hoje" aria-busy="true">
+                <header className="at-side-head">
+                  <h2>
+                    <Wallet size={16} /> Caixa de hoje
+                  </h2>
+                  <strong className="at-caixa-total mono">—</strong>
+                </header>
+                <div className="at-caixa-formas">
+                  {(["dinheiro", "pix", "cartao_debito", "cartao_credito"] as const).map((m) => (
+                    <div key={m}>
+                      <span>{m === "cartao_debito" ? "Débito" : m === "cartao_credito" ? "Crédito" : nomeDaForma(m)}</span>
+                      <strong className="mono">—</strong>
+                    </div>
+                  ))}
+                </div>
+                <p className="at-side-empty">Carregando recebimentos…</p>
+                <p className="at-hint">Dinheiro é o que tem que estar na gaveta no fim do dia.</p>
+              </section>
+            )}
             {desk && caixa && (
               <section className="panel at-caixa" aria-label="Caixa de hoje">
                 <header className="at-side-head">
@@ -509,7 +525,7 @@ export const AdminAtendimentos: React.FC<{
                           {x.paciente.replace(/^Consulta · /, "")}
                           <em>{x.sinal ? "sinal no site" : nomeDaForma(x.method)}</em>
                         </span>
-                        <strong className="mono">{formatCurrency(x.amountCents)}</strong>
+                        <strong className="mono">+{formatCurrency(x.amountCents)}</strong>
                       </li>
                     ))}
                   </ul>
@@ -656,29 +672,23 @@ export const AdminAtendimentos: React.FC<{
 
 /* ------------------------------------------------------------------ Modais */
 
-const Sheet: React.FC<{ title: string; sub?: string; onClose: () => void; children: React.ReactNode; wide?: boolean }> = ({ title, sub, onClose, children, wide }) => {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
-  return (
-    <div className="at-modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className={`at-modal${wide ? " is-wide" : ""}`} role="dialog" aria-modal="true" aria-label={title}>
-        <header className="at-modal-head">
-          <div>
-            <h2>{title}</h2>
-            {sub && <p>{sub}</p>}
-          </div>
-          <button type="button" className="pulso-icon-btn" onClick={onClose} aria-label="Fechar">
-            <X size={18} />
-          </button>
-        </header>
-        {children}
-      </div>
-    </div>
-  );
-};
+const Sheet: React.FC<{ title: string; sub?: string; onClose: () => void; children: React.ReactNode; wide?: boolean }> = ({ title, sub, onClose, children, wide }) => (
+  <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
+    <DialogBackdrop className="at-modal-backdrop" />
+    <DialogContent className={`at-modal${wide ? " is-wide" : ""}`} aria-label={title}>
+      <header className="at-modal-head">
+        <div>
+          <DialogTitle>{title}</DialogTitle>
+          {sub && <p>{sub}</p>}
+        </div>
+        <button type="button" className="pulso-icon-btn" onClick={onClose} aria-label="Fechar">
+          <X size={18} />
+        </button>
+      </header>
+      {children}
+    </DialogContent>
+  </Dialog>
+);
 
 const AddFilaModal: React.FC<{ context: AdminContextResponse; onClose: () => void; onDone: (name: string) => void }> = ({ context, onClose, onDone }) => {
   const [q, setQ] = useState("");

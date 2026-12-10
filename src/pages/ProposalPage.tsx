@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useState } from "react";
 import {
   CircleExclamationPoint,
   ArrowLeft,
-  ArrowRight,
   Calendar,
   Check,
   CircleCheck,
@@ -219,7 +218,6 @@ export const ProposalPage: React.FC<ProposalPageProps> = ({ token }) => {
             <p className="cl-pt-sub">{error || "Não encontramos esta proposta."}</p>
             <button type="button" className="cl-cta" onClick={() => navigate("/")}>
               <span>Conhecer a clínica</span>
-              <ArrowRight size={18} />
             </button>
           </div>
         </div>
@@ -272,9 +270,11 @@ export const ProposalPage: React.FC<ProposalPageProps> = ({ token }) => {
       <main className="cl-pt-wrap">
         <section className="cl-pt-hero">
           <div className="cl-pt-hero-text">
-            <p className="cl-pt-eyebrow">Plano preparado para {patient.name}</p>
             <h1 className="cl-pt-title">{proposal.title}</h1>
-            {proposal.summary && <p className="cl-pt-sub">{proposal.summary}</p>}
+            <p className="cl-pt-sub">
+              Plano preparado para {patient.name}
+              {proposal.summary ? ` · ${proposal.summary}` : ""}
+            </p>
           </div>
 
           <span
@@ -310,7 +310,6 @@ export const ProposalPage: React.FC<ProposalPageProps> = ({ token }) => {
             <section className="cl-pt-sheet" aria-label="Etapas e entregáveis do plano">
               <div className="cl-pt-sec-head">
                 <div>
-                  <p className="cl-pt-eyebrow">O que está incluído</p>
                   <h2 className="cl-pt-sec-title">Cronograma e entregáveis do tratamento</h2>
                 </div>
                 <span className="cl-pt-sec-num">{proposal.items.length} itens</span>
@@ -374,11 +373,8 @@ export const ProposalPage: React.FC<ProposalPageProps> = ({ token }) => {
                   <ShieldCheck size={24} />
                 </span>
                 <div>
-                  <p className="cl-pt-eyebrow" style={{ color: "var(--ok)" }}>
-                    Respaldo clínico garantido
-                  </p>
                   <h2 className="cl-pt-sec-title" style={{ fontSize: "var(--fs-md)", marginTop: 2 }}>
-                    Compromisso de acompanhamento
+                    Respaldo clínico e compromisso de acompanhamento
                   </h2>
                   <p className="cl-pt-sub" style={{ marginTop: 6, color: "var(--cl-tinta)" }}>
                     {proposal.guaranteeText}
@@ -388,7 +384,6 @@ export const ProposalPage: React.FC<ProposalPageProps> = ({ token }) => {
             )}
 
             <section className="cl-pt-sheet" aria-label="Responsável técnico">
-              <p className="cl-pt-eyebrow">Responsável pelo seu plano</p>
               {professional && (
                 <div className="cl-pt-doc-row">
                   {professional.avatarUrl ? (
@@ -428,10 +423,7 @@ export const ProposalPage: React.FC<ProposalPageProps> = ({ token }) => {
           <aside className="cl-pt-col cl-pt-sticky">
             <section className="cl-pt-sheet cl-pt-sheet--dark" aria-label="Resumo do investimento">
               <div className="cl-pt-price-box">
-                <span
-                  className="cl-pt-eyebrow"
-                  style={{ color: "var(--cl-escuro-tinta)" }}
-                >
+                <span style={{ fontSize: "var(--fs-xs)", color: "var(--cl-escuro-tinta)", fontWeight: 600 }}>
                   Investimento do plano
                 </span>
                 {hasDiscount && (
@@ -532,9 +524,6 @@ export const ProposalPage: React.FC<ProposalPageProps> = ({ token }) => {
                   }}
                 >
                   <div>
-                    <p className="cl-pt-eyebrow">
-                      {proposal.depositCents > 0 ? "Entrada via Pix" : "Pagamento via Pix"}
-                    </p>
                     <h2 className="cl-pt-sec-title mono">{formatCurrency(pixDueCents)}</h2>
                   </div>
                   <span className="cl-pt-status cl-pt-status--ok">
@@ -585,7 +574,6 @@ export const ProposalPage: React.FC<ProposalPageProps> = ({ token }) => {
             {/* Dúvida rápida conectada ao CRM */}
             <section className="cl-pt-sheet" aria-label="Tirar dúvida sobre a proposta">
               <div>
-                <p className="cl-pt-eyebrow">Atendimento direto</p>
                 <h2 className="cl-pt-sec-title" style={{ fontSize: "var(--fs-md)" }}>
                   Ficou alguma dúvida sobre o plano?
                 </h2>

@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
-  ArrowRight,
   Calendar,
   CalendarCheck,
   CalendarPlus,
@@ -574,9 +573,6 @@ export const BookingDrawer: React.FC<BookingDrawerProps> = ({
         {/* CABECALHO */}
         <div className="cl-drawer-head">
           <div className="cl-booking-head-info">
-            <span className="cl-booking-kicker">
-              {bookedResult ? "Reserva registrada na agenda" : clinic.name}
-            </span>
             <h2 id="cl-booking-title">
               {bookedResult
                 ? "Horário reservado"
@@ -687,7 +683,7 @@ export const BookingDrawer: React.FC<BookingDrawerProps> = ({
                             : "Sem sinal antecipado"}
                         </span>
                         <span className="cl-bk-card-go" aria-hidden="true">
-                          Selecionar <ArrowRight size={14} strokeWidth={2} />
+                          Selecionar
                         </span>
                       </div>
                     </button>
@@ -744,7 +740,6 @@ export const BookingDrawer: React.FC<BookingDrawerProps> = ({
                     </div>
                     <p>Mostra todos os horários livres da clínica para encaixe imediato.</p>
                   </div>
-                  <ArrowRight size={18} strokeWidth={2} className="cl-bk-chevron" aria-hidden="true" />
                 </button>
 
                 {professionals.map((prof, idx) => {
@@ -776,7 +771,6 @@ export const BookingDrawer: React.FC<BookingDrawerProps> = ({
                           </span>
                         )}
                       </div>
-                      <ArrowRight size={18} strokeWidth={2} className="cl-bk-chevron" aria-hidden="true" />
                     </button>
                   );
                 })}
@@ -1180,7 +1174,7 @@ export const BookingDrawer: React.FC<BookingDrawerProps> = ({
                 <div className="cl-bk-pix-box">
                   <div className="cl-bk-pix-head">
                     <div>
-                      <span className="cl-bk-pix-kicker">
+                      <span className="cl-bk-pix-title">
                         <QrCode size={14} strokeWidth={2} aria-hidden="true" />
                         Sinal Pix Anti-Falta
                       </span>
@@ -1349,7 +1343,6 @@ export const BookingDrawer: React.FC<BookingDrawerProps> = ({
               {selectedService && (
                 <button type="button" className="cl-cta" onClick={() => setStep(2)}>
                   <span>Continuar com {selectedService.name}</span>
-                  <ArrowRight size={17} strokeWidth={2} aria-hidden="true" />
                 </button>
               )}
               <p className="cl-drawer-hint">
@@ -1364,7 +1357,6 @@ export const BookingDrawer: React.FC<BookingDrawerProps> = ({
               </button>
               <button type="button" className="cl-cta" onClick={() => setStep(3)}>
                 <span>Ver horários livres</span>
-                <ArrowRight size={17} strokeWidth={2} aria-hidden="true" />
               </button>
             </div>
           ) : step === 3 ? (
@@ -1384,7 +1376,6 @@ export const BookingDrawer: React.FC<BookingDrawerProps> = ({
                     ? `Continuar · ${selectedSlot.time}`
                     : "Escolha um horário"}
                 </span>
-                <ArrowRight size={17} strokeWidth={2} aria-hidden="true" />
               </button>
             </div>
           ) : (

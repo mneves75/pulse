@@ -1,7 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { ArrowUp, Check, Copy, CornerDownLeft, ShieldCheck, Sparkles, X } from "lucide-react";
 import { api, ApiError } from "../lib/api";
-import "../styles/assistente-ia.css";
 
 type Msg = { role: "user" | "assistant"; content: string };
 type Campo = "subjective" | "objective" | "assessment" | "plan";

@@ -4,7 +4,6 @@ import { api, ApiError, type WaTeam, type WaTeamSettings } from "../lib/api";
 import { SectorManager } from "./SectorManager";
 import { AgentManager } from "./AgentManager";
 import { SPACES, type Access } from "../lib/spaces";
-import "../styles/setores.css";
 
 const ROLE_LABEL: Record<string, string> = { owner: "Dono", admin: "Gestão", atendente: "Recepção" };
 

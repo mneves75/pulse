@@ -32,8 +32,6 @@ import { AiAssistantPanel } from "../components/AiAssistantPanel";
 import { AcessosPanel } from "../components/AcessosPanel";
 import { TeamPanel } from "../components/TeamPanel";
 import { IntegracoesPanel } from "../components/IntegracoesPanel";
-import "../styles/whatsapp.css";
-import "../styles/configuracoes.css";
 
 const PROVIDER_ORDER: WaProviderId[] = ["baileys", "meta", "evolution", "zapi", "uazapi", "waha"];
 
@@ -228,7 +226,6 @@ export const AdminConexoes: React.FC<{ context: AdminContextResponse }> = ({ con
     <div className="wa-page">
       <div className="page-head">
         <div className="page-head-copy">
-          <span className="page-eyebrow">Gestão</span>
           <h1 className="page-title">Configurações</h1>
           <p className="page-sub">Tudo o que o dono e a gestão ajustam nesta clínica. Abra só o que for mexer.</p>
         </div>
@@ -268,9 +265,9 @@ export const AdminConexoes: React.FC<{ context: AdminContextResponse }> = ({ con
         title="WhatsApp da clínica"
         desc="Conectar o número: QR Code, API oficial da Meta ou gateway."
         status={
-          status ? (
-            <span className={`cfg-pill ${connected ? "ok" : "off"}`}>{STATUS_LABEL[status.status]}</span>
-          ) : undefined
+          <span className={`cfg-pill ${status ? (connected ? "ok" : "off") : ""}`}>
+            {status ? STATUS_LABEL[status.status] : "Verificando"}
+          </span>
         }
         open={aberto.has("whatsapp")}
         onToggle={toggle}

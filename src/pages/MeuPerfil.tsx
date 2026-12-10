@@ -5,7 +5,6 @@ import { ClinicIcon, ClinicStat } from "../components/ClinicStat";
 import { fileToBase64 } from "../lib/exames-utils";
 import { navigate } from "../lib/router";
 import type { ClinicIconName } from "../lib/clinic-icons";
-import "../styles/meu-perfil.css";
 
 const ACESSO: Record<string, { label: string; tone: "azul" | "menta" | "ambar" | "lilas" }> = {
   gestao: { label: "Gestão", tone: "lilas" },
@@ -278,7 +277,6 @@ export const MeuPerfil: React.FC<{ theme: "light" | "dark"; onToggleTheme: () =>
           <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={(e) => void trocarFoto(e.target.files?.[0])} />
         </div>
         <div className="mp2-who">
-          <span className="mp2-eyebrow">Meu perfil</span>
           <h1>{name || "Seu nome"}</h1>
           <p>
             {p.professional?.specialty ? `${p.professional.specialty} · ` : ""}
@@ -482,7 +480,7 @@ export const MeuPerfil: React.FC<{ theme: "light" | "dark"; onToggleTheme: () =>
                   <strong style={{ fontSize: 13.5, display: "inline-flex", alignItems: "center", gap: 6 }}>
                     <KeyRound size={14} /> Autenticação em 2 fatores (2FA / TOTP)
                   </strong>
-                  <span style={{ fontSize: 11.5, fontWeight: 600, padding: "2px 8px", borderRadius: 999, background: mfaStatus?.enabled ? "rgba(16,185,129,0.14)" : "rgba(245,158,11,0.14)", color: mfaStatus?.enabled ? "#047857" : "#b45309" }}>
+                  <span style={{ fontSize: 12, fontWeight: 600, padding: "2px 8px", borderRadius: 4, background: mfaStatus?.enabled ? "rgba(16,185,129,0.14)" : "rgba(245,158,11,0.14)", color: mfaStatus?.enabled ? "#047857" : "#b45309" }}>
                     {mfaStatus?.enabled ? `Ativo · ${mfaStatus.recoveryCodesRemaining} códigos reserva` : "Desativado"}
                   </span>
                 </div>
@@ -626,7 +624,7 @@ export const MeuPerfil: React.FC<{ theme: "light" | "dark"; onToggleTheme: () =>
                         placeholder="-----BEGIN CERTIFICATE----- ..."
                         value={certPem}
                         onChange={(e) => setCertPem(e.target.value)}
-                        style={{ fontFamily: "monospace", fontSize: 11 }}
+                        style={{ fontFamily: "monospace", fontSize: 12 }}
                       />
                       <textarea
                         className="input"
@@ -634,7 +632,7 @@ export const MeuPerfil: React.FC<{ theme: "light" | "dark"; onToggleTheme: () =>
                         placeholder="-----BEGIN PRIVATE KEY----- ..."
                         value={keyPem}
                         onChange={(e) => setKeyPem(e.target.value)}
-                        style={{ fontFamily: "monospace", fontSize: 11 }}
+                        style={{ fontFamily: "monospace", fontSize: 12 }}
                       />
                       <input
                         className="input"
@@ -653,7 +651,7 @@ export const MeuPerfil: React.FC<{ theme: "light" | "dark"; onToggleTheme: () =>
                       </div>
                     </div>
                   )}
-                  <span style={{ fontSize: 11, color: "var(--text-muted)" }}>
+                  <span style={{ fontSize: 12, color: "var(--tinta-3)" }}>
                     Nuvem A3 (BirdID / VIDaaS): pronto para acoplar via credenciamento OAuth2/mTLS institucional.
                   </span>
                 </div>

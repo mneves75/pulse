@@ -1,10 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, BadgeCheck, Check, ExternalLink, MapPin, MessageCircle, Plus, QrCode, Trash } from "lucide-react";
+import { ArrowLeft, BadgeCheck, Check, ExternalLink, MapPin, MessageCircle, Plus, QrCode, Trash } from "lucide-react";
 import { api, ApiError, type DadosProfissionalInput, type PrimeiroAcesso as Status } from "../lib/api";
 import { adminPathFor, navigate, type AdminSection } from "../lib/router";
 import { DadosProfissional, dadosVazios } from "./DadosProfissional";
-import "../styles/dados-profissional.css";
-import "../styles/primeiro-acesso.css";
 
 type Dia = { enabled: boolean; start: string; end: string; lunchStart: string; lunchEnd: string };
 type Horas = Record<number, Dia>;
@@ -481,7 +479,6 @@ export const PrimeiroAcesso: React.FC<{
 
         <div className="pa-miolo">
           <header className="pa-cabeca">
-            <p className="pa-kicker">{ultimo ? "Tudo certo" : atual.id === "oi" ? (criar ? "Primeiro acesso" : "Falta pouco") : `Passo ${idx} de ${passos.length - 2}`}</p>
             <h1>{cabeca[atual.id].titulo}</h1>
             <p>{cabeca[atual.id].texto}</p>
           </header>
@@ -706,12 +703,10 @@ export const PrimeiroAcesso: React.FC<{
                   <button type="button" className="pa-proximo" onClick={() => ir("configuracoes")}>
                     <strong>Conectar o WhatsApp</strong>
                     <span>E criar o login da recepção e da equipe</span>
-                    <ArrowRight size={14} />
                   </button>
                   <button type="button" className="pa-proximo" onClick={() => ir("ia")}>
                     <strong>Ligar a IA</strong>
                     <span>Atendimento no WhatsApp e assistente do dentista</span>
-                    <ArrowRight size={14} />
                   </button>
                 </div>
                 {!pixPronto && !jaTinha.pix && <p className="pa-nota is-fraca">O Pix ficou para depois: dá para pôr em Configurações quando quiser.</p>}
@@ -728,7 +723,7 @@ export const PrimeiroAcesso: React.FC<{
           <footer className="pa-pe">
             {ultimo ? (
               <button type="button" className="btn btn-primary pa-principal" onClick={() => ir("dashboard")}>
-                Ir para o painel <ArrowRight size={16} />
+                Ir para o painel
               </button>
             ) : (
               <>
@@ -740,7 +735,6 @@ export const PrimeiroAcesso: React.FC<{
                   )}
                   <button type="button" className="btn btn-primary pa-principal" onClick={() => void continuar()} disabled={busy}>
                     {busy ? "Salvando…" : idx === 0 ? (criar ? "Criar minha clínica" : "Começar") : passos[idx + 1]?.id === "pronto" ? "Concluir" : "Continuar"}
-                    {!busy && <ArrowRight size={16} />}
                   </button>
                 </div>
                 <button type="button" className="pa-depois" onClick={() => onFechar(false)}>

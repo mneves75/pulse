@@ -1,8 +1,6 @@
 import React, { useMemo, useState } from "react";
 import { Search, Stethoscope } from "lucide-react";
 import { searchCid10Odonto } from "../lib/cid10-odonto.mjs";
-import "../styles/equipes.css";
-import "../styles/servicos.css";
 
 /** Busca no CID-10 odontológico (K00–K14, S02.5, S03.2), que vem junto com o app. */
 export const CidPicker: React.FC<{ code: string; name: string; onPick: (code: string, name: string) => void }> = ({ code, name, onPick }) => {

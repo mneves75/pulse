@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   CircleExclamationPoint,
   ArrowLeft,
-  ArrowRight,
   Calendar,
   Check,
   CircleCheck,
@@ -234,7 +233,6 @@ export const TriagePage: React.FC<TriagePageProps> = ({ token }) => {
             <p className="cl-pt-sub">{error || "Não encontramos esta ficha."}</p>
             <button type="button" className="cl-cta" onClick={() => navigate("/")}>
               <span>Ir para a página da clínica</span>
-              <ArrowRight size={18} />
             </button>
           </div>
         </div>
@@ -282,7 +280,6 @@ export const TriagePage: React.FC<TriagePageProps> = ({ token }) => {
       <main className="cl-pt-wrap cl-pt-wrap--narrow">
         <section className="cl-pt-hero">
           <div className="cl-pt-hero-text">
-            <p className="cl-pt-eyebrow">Anamnese rápida · ~2 minutos</p>
             <h1 className="cl-pt-title">Prepare sua consulta, {firstName}.</h1>
             <p className="cl-pt-sub">
               Suas respostas vão direto para o prontuário de <strong>{professional.name}</strong>{" "}
@@ -390,7 +387,6 @@ export const TriagePage: React.FC<TriagePageProps> = ({ token }) => {
             {/* SECAO 01 */}
             <div className="cl-pt-sec-head">
               <h2 className="cl-pt-sec-title">Motivo da consulta</h2>
-              <span className="cl-pt-sec-num">01 / 03</span>
             </div>
 
             <div className="cl-pt-field-grid">
@@ -453,7 +449,6 @@ export const TriagePage: React.FC<TriagePageProps> = ({ token }) => {
             {/* SECAO 02 */}
             <div className="cl-pt-sec-head">
               <h2 className="cl-pt-sec-title">Segurança clínica</h2>
-              <span className="cl-pt-sec-num">02 / 03</span>
             </div>
 
             <div className="cl-pt-field-grid">
@@ -574,7 +569,6 @@ export const TriagePage: React.FC<TriagePageProps> = ({ token }) => {
             {/* SECAO 03 */}
             <div className="cl-pt-sec-head">
               <h2 className="cl-pt-sec-title">Cadastro rápido (opcional)</h2>
-              <span className="cl-pt-sec-num">03 / 03</span>
             </div>
 
             <div className="cl-pt-field-grid">
