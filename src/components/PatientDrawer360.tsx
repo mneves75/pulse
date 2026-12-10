@@ -1368,42 +1368,42 @@ export const PatientDrawer360: React.FC<{
                           )}
                         </div>
 
-                        <div>
-                          <label className="field-label">{SOAP_LABELS.s}</label>
+                        <label>
+                          <span className="field-label">{SOAP_LABELS.s}</span>
                           <textarea
                             className="textarea"
                             rows={2}
                             value={soap.subjective}
                             onChange={(e) => setSoap({ ...soap, subjective: e.target.value })}
                           />
-                        </div>
-                        <div>
-                          <label className="field-label">{SOAP_LABELS.o}</label>
+                        </label>
+                        <label>
+                          <span className="field-label">{SOAP_LABELS.o}</span>
                           <textarea
                             className="textarea"
                             rows={2}
                             value={soap.objective}
                             onChange={(e) => setSoap({ ...soap, objective: e.target.value })}
                           />
-                        </div>
-                        <div>
-                          <label className="field-label">{SOAP_LABELS.a}</label>
+                        </label>
+                        <label>
+                          <span className="field-label">{SOAP_LABELS.a}</span>
                           <textarea
                             className="textarea"
                             rows={2}
                             value={soap.assessment}
                             onChange={(e) => setSoap({ ...soap, assessment: e.target.value })}
                           />
-                        </div>
-                        <div>
-                          <label className="field-label">{SOAP_LABELS.p}</label>
+                        </label>
+                        <label>
+                          <span className="field-label">{SOAP_LABELS.p}</span>
                           <textarea
                             className="textarea"
                             rows={2}
                             value={soap.plan}
                             onChange={(e) => setSoap({ ...soap, plan: e.target.value })}
                           />
-                        </div>
+                        </label>
                       </div>
 
                       {(() => {
