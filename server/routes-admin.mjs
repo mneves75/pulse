@@ -16,6 +16,7 @@ import {
   toSaoPauloIso,
 } from "./routes-public.mjs";
 import { dispatchWebhookEvent } from "./webhooks.mjs";
+import { statusPrimeiroAcesso } from "./primeiro-acesso.mjs";
 import { touchProblemFromNote } from "./problemas.mjs";
 import { ESPECIALIDADE_PADRAO } from "./especialidades-odonto.mjs";
 import { decryptSecret, encryptSecret } from "./secrets.mjs";
@@ -638,6 +639,7 @@ export function createAdminRouter(db) {
       professionals,
       services,
       stages: PATIENT_STAGES,
+      primeiroAcesso: statusPrimeiroAcesso(db, req),
     });
   });
 

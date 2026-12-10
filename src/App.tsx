@@ -1,6 +1,6 @@
 import { readVerComo, stopVerComo } from "./lib/ver-como";
 import { Eye } from "lucide-react";
-import React, { useMemo, Suspense, lazy, useCallback, useEffect, useState } from "react";
+import React, { useMemo, Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 import {
   api,
   ApiError,
@@ -158,6 +158,20 @@ export const App: React.FC = () => {
     }
   }, [route, adminCtx, accesses, space]);
 
+  const adminSection = route.kind === "admin" ? route.section : null;
+  const isDashboardRef = useRef(adminSection === "dashboard");
+  isDashboardRef.current = adminSection === "dashboard";
+
+  const applyPrimeiroAcesso = useCallback((st: PrimeiroAcessoStatus | null | undefined) => {
+    if (!st?.mostrar) return;
+    try {
+      if (window.sessionStorage.getItem(PRIMEIRO_ACESSO_DEPOIS)) return;
+    } catch {
+      // ignore
+    }
+    setPrimeiroAcesso(st);
+  }, []);
+
   const loadAdminState = useCallback(async (preferredClinicId?: string | null) => {
     setAdminError("");
     setAdminRefreshing(true);
@@ -165,14 +179,16 @@ export const App: React.FC = () => {
       setStoredClinicId(preferredClinicId);
     }
     try {
+      const needOverview = isDashboardRef.current;
       const [ctx, ov] = await Promise.all([
         api.admin.getContext(preferredClinicId || undefined),
-        // Atendente nao ve o resumo (financeiro): o painel abre mesmo sem ele.
-        api.admin.getOverview().catch(() => null),
+        // Atendente nao ve o resumo (financeiro): o painel abre mesmo sem ele; outras telas nao precisam dele no boot.
+        needOverview ? api.admin.getOverview().catch(() => null) : Promise.resolve(null),
       ]);
       setStoredClinicId(ctx.clinic.id);
       setAdminCtx(ctx);
       setOverview(ov);
+      applyPrimeiroAcesso(ctx.primeiroAcesso);
     } catch (err) {
       if (err instanceof ApiError && (err.status === 423 || err.code === "SESSION_LOCKED")) {
         setSessionLocked(true);
@@ -182,7 +198,21 @@ export const App: React.FC = () => {
     } finally {
       setAdminRefreshing(false);
     }
-  }, []);
+  }, [applyPrimeiroAcesso]);
+
+  useEffect(() => {
+    if (adminSection !== "dashboard" || !adminCtx || overview || adminRefreshing) return;
+    let cancelled = false;
+    api.admin
+      .getOverview()
+      .then((ov) => {
+        if (!cancelled) setOverview(ov);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [adminSection, adminCtx, overview, adminRefreshing]);
 
   // Cadastro de profissional mudou (especialidade, CRO…): relê a clínica para o prontuário abrir a ficha certa.
   const clinicaAtualId = adminCtx?.clinic?.id;
@@ -191,16 +221,6 @@ export const App: React.FC = () => {
     window.addEventListener("pulso:contexto", reler);
     return () => window.removeEventListener("pulso:contexto", reler);
   }, [loadAdminState, clinicaAtualId]);
-
-  const verPrimeiroAcesso = useCallback(async () => {
-    try {
-      if (window.sessionStorage.getItem(PRIMEIRO_ACESSO_DEPOIS)) return;
-    } catch {
-      // ignore
-    }
-    const st = await api.growth.primeiroAcesso().catch(() => null);
-    if (st?.mostrar) setPrimeiroAcesso(st);
-  }, []);
 
   useEffect(() => {
     if (route.kind !== "admin") return;
@@ -220,7 +240,6 @@ export const App: React.FC = () => {
           const initialClinic =
             (guardada && me.clinics?.some((c) => c.id === guardada) ? guardada : null) || me.activeClinicId || me.clinics?.[0]?.id || null;
           await loadAdminState(initialClinic);
-          void verPrimeiroAcesso();
         }
       })
       .catch(() => {
@@ -240,7 +259,7 @@ export const App: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [route.kind, loadAdminState, verPrimeiroAcesso]);
+  }, [route.kind, loadAdminState]);
 
   const handleAuthenticated = useCallback(
     async (payload: AuthMeResponse) => {
@@ -248,9 +267,8 @@ export const App: React.FC = () => {
       setSessionLocked(false);
       const nextClinic = payload.activeClinicId || payload.clinics?.[0]?.id || null;
       await loadAdminState(nextClinic);
-      void verPrimeiroAcesso();
     },
-    [loadAdminState, verPrimeiroAcesso],
+    [loadAdminState],
   );
 
   // Timeout configurável de sessão clínica (SBIS/CFM NGS2) + atalho Alt+L para bloqueio rápido
