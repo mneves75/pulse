@@ -263,7 +263,10 @@ export const BookingDrawer: React.FC<BookingDrawerProps> = ({
     } else {
       setStep(1);
     }
-  }, [open, initialServiceId, initialProfessionalId, services, professionals]);
+    // Só reinicia ao abrir ou trocar o atalho. Depender de services/professionals apagava a
+    // reserva recém-feita: a página recarrega a clínica depois de agendar e o Pix sumia.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, initialServiceId, initialProfessionalId]);
 
   // Travamento de scroll no body + tecla Escape
   useEffect(() => {

@@ -21,8 +21,9 @@ export default defineConfig({
     timezoneId: "America/Sao_Paulo",
   },
   projects: [
-    { name: "desktop", use: { ...devices["Desktop Chrome"], channel: process.env.CI ? undefined : "chrome", viewport: { width: 1440, height: 900 } } },
-    { name: "mobile", use: { ...devices["Pixel 7"], channel: process.env.CI ? undefined : "chrome" } },
+    { name: "setup", testMatch: /login\.setup\.ts/, use: { channel: process.env.CI ? undefined : "chrome" } },
+    { name: "desktop", dependencies: ["setup"], use: { ...devices["Desktop Chrome"], channel: process.env.CI ? undefined : "chrome", viewport: { width: 1440, height: 900 }, storageState: `${DATA}/sessao.json` } },
+    { name: "mobile", dependencies: ["setup"], use: { ...devices["Pixel 7"], channel: process.env.CI ? undefined : "chrome", storageState: `${DATA}/sessao.json` } },
   ],
   webServer: {
     command: `rm -rf ${DATA} && mkdir -p ${DATA} && node server/index.mjs --demo`,
