@@ -10,7 +10,7 @@ import "../styles/meu-perfil.css";
 const ACESSO: Record<string, { label: string; tone: "azul" | "menta" | "ambar" | "lilas" }> = {
   gestao: { label: "Gestão", tone: "lilas" },
   profissional: { label: "Consultório", tone: "azul" },
-  enfermagem: { label: "Enfermagem", tone: "ambar" },
+  enfermagem: { label: "Auxiliar (ASB/TSB)", tone: "ambar" },
   recepcao: { label: "Recepção", tone: "menta" },
 };
 
@@ -23,14 +23,14 @@ const ATALHOS: Record<string, Array<{ to: string; icon: ClinicIconName; tone: "a
     { to: "/admin/contratos", icon: "handshake", tone: "ambar", title: "Contratos e Pix", sub: "Pacotes e cobranças" },
   ],
   enfermagem: [
-    { to: "/admin/atendimentos", icon: "heartbeat", tone: "rosa", title: "Escuta inicial", sub: "Sinais e prioridade" },
+    { to: "/admin/atendimentos", icon: "userList", tone: "rosa", title: "Fila de hoje", sub: "Quem chegou e quem é o próximo" },
     { to: "/admin/agenda", icon: "calendarDots", tone: "lilas", title: "Agenda do dia", sub: "Quem vem agora" },
-    { to: "/admin/consulta", icon: "firstAid", tone: "agua", title: "Consulta SUS", sub: "CID e procedimentos" },
+    { to: "/admin/pacientes", icon: "tooth", tone: "agua", title: "Pacientes", sub: "Ficha e odontograma" },
   ],
   profissional: [
     { to: "/admin/atendimentos", icon: "stethoscope", tone: "azul", title: "Minha fila", sub: "Chamar o próximo" },
     { to: "/admin/agenda", icon: "calendarCheck", tone: "lilas", title: "Minha agenda", sub: "Dia, semana e mês" },
-    { to: "/admin/consulta", icon: "firstAid", tone: "agua", title: "Consulta SUS", sub: "CID e procedimentos" },
+    { to: "/admin/pacientes", icon: "tooth", tone: "agua", title: "Pacientes", sub: "Prontuário e odontograma" },
   ],
   gestao: [
     { to: "/admin/dashboard", icon: "chartUp", tone: "azul", title: "Painel", sub: "Caixa e indicadores" },
@@ -350,7 +350,7 @@ export const MeuPerfil: React.FC<{ theme: "light" | "dark"; onToggleTheme: () =>
                   <input className="input" value={prof.specialty} onChange={(e) => setProf({ ...prof, specialty: e.target.value })} maxLength={80} />
                 </label>
                 <label className="mp2-field">
-                  <span>Registro (CRM, COREN…)</span>
+                  <span>Registro no CRO</span>
                   <input className="input" value={prof.registry} onChange={(e) => setProf({ ...prof, registry: e.target.value })} maxLength={80} />
                 </label>
                 <label className="mp2-field">

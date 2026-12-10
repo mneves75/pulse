@@ -18,7 +18,6 @@ const NOMES: Record<string, string> = {
   transferencia: "Transferência",
   transfer: "Transferência",
   boleto: "Boleto",
-  sus: "SUS",
 };
 
 export const nomeDaForma = (m?: string | null) => NOMES[String(m || "")] || "Pix";

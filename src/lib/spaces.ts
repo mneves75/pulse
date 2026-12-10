@@ -1,7 +1,7 @@
 import { readVerComo } from "./ver-como";
 import type { AdminSection } from "./router";
 
-/** Acessos por equipe (lotacoes no espirito do PEC). O espaco escolhido so muda o menu. */
+/** Acessos por equipe ("enfermagem" é a auxiliar ASB/TSB). O espaco escolhido so muda o menu. */
 export type Access = "recepcao" | "enfermagem" | "profissional" | "gestao";
 
 export interface SpaceDef {
@@ -24,18 +24,18 @@ export const SPACES: Record<Access, SpaceDef> = {
   },
   enfermagem: {
     id: "enfermagem",
-    label: "Enfermagem",
-    hint: "Escuta inicial e fila",
+    label: "Auxiliar (ASB/TSB)",
+    hint: "Fila, agenda e apoio ao dentista",
     color: "sol",
-    sections: ["atendimentos", "pacientes", "agenda", "consulta", "perfil"],
+    sections: ["atendimentos", "pacientes", "agenda", "perfil"],
     home: "atendimentos",
   },
   profissional: {
     id: "profissional",
     label: "Consultório",
-    hint: "Minha fila, prontuário e exames",
+    hint: "Minha fila, prontuário e odontograma",
     color: "azul",
-    sections: ["atendimentos", "agenda", "pacientes", "consulta", "perfil"],
+    sections: ["atendimentos", "agenda", "pacientes", "perfil"],
     home: "atendimentos",
   },
   gestao: {
@@ -51,18 +51,14 @@ export const SPACES: Record<Access, SpaceDef> = {
       "pacientes",
       "conversas",
       "radar",
-      "sus",
-      "bpa",
       "financeiro",
       "servicos",
       "contratos",
       "relatorios",
       "site",
-      "agencia",
       "configuracoes",
       "ia",
       "perfil",
-      "pedagio",
     ],
     home: "dashboard",
   },
@@ -89,7 +85,7 @@ export function professionalIdOf(clinics: { id: string; professionalId?: string 
   return clinics?.find((x) => x.id === clinicId)?.professionalId || null;
 }
 
-/** Ve prontuario, alergia, sinais vitais e resultado de exame. */
+/** Ve prontuario, alergia e resultado de exame. */
 export function canSeeClinical(accesses: Access[]) {
   return accesses.some((a) => a === "gestao" || a === "profissional" || a === "enfermagem");
 }

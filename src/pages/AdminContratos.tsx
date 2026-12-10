@@ -44,7 +44,6 @@ interface Servico {
   name: string;
   priceCents: number;
   active: boolean;
-  sigtapCode: string;
 }
 
 interface Proposta {
@@ -69,7 +68,6 @@ const STATUS_BADGE: Record<ContractStatus, string> = {
 };
 const CLIENT_TYPES = [
   { v: "convenio", l: "Convênio" },
-  { v: "prefeitura", l: "Prefeitura" },
   { v: "empresa", l: "Empresa" },
 ] as const;
 const METHODS = [
@@ -225,7 +223,7 @@ const PatientPicker: React.FC<{ name: string; onPick: (id: string, name: string)
     );
   }
   return (
-    <div className="sv-sigtap">
+    <div className="sv-busca">
       <div className="at-search">
         <Search size={15} />
         <input className="input" placeholder="Buscar paciente pelo nome" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar paciente" />
@@ -394,7 +392,7 @@ const ContractForm: React.FC<{
             </div>
             <div>
               <label className="field-label" htmlFor="ct-cname">Nome</label>
-              <input id="ct-cname" className="input" placeholder="Ex.: Prefeitura de Campinas" value={f.clientName} onChange={(e) => set("clientName", e.target.value)} maxLength={160} />
+              <input id="ct-cname" className="input" placeholder="Ex.: Convênio Odonto Exemplo" value={f.clientName} onChange={(e) => set("clientName", e.target.value)} maxLength={160} />
             </div>
           </div>
           <div className="at-two">
@@ -424,7 +422,7 @@ const ContractForm: React.FC<{
       <input
         id="ct-title"
         className="input"
-        placeholder={isPatient ? "Ex.: Pacote 10 sessões de fisioterapia" : "Ex.: Consultas de cardiologia para a rede municipal"}
+        placeholder={isPatient ? "Ex.: Tratamento ortodôntico com aparelho fixo" : "Ex.: Atendimento odontológico para os funcionários"}
         value={f.title}
         onChange={(e) => set("title", e.target.value)}
         maxLength={180}
@@ -940,7 +938,7 @@ const ContractView: React.FC<{
   );
 };
 
-/** Contratos da clínica: com paciente (pacote, plano) e com convênio, prefeitura ou empresa. */
+/** Contratos da clínica: com paciente (tratamento, plano) e com convênio ou empresa. */
 export const AdminContratos: React.FC<{ context: AdminContextResponse; soPaciente?: boolean }> = ({ context, soPaciente = false }) => {
   const [tab, setTab] = useState<ContractKind>("paciente");
   const [list, setList] = useState<Contract[] | null>(null);
@@ -1001,7 +999,7 @@ export const AdminContratos: React.FC<{ context: AdminContextResponse; soPacient
           <p className="page-sub">
             {soPaciente
               ? "Feche pacotes e planos com o paciente, cobre as parcelas no Pix e marque o que recebeu."
-              : "Pacotes e planos de pacientes, e contratos com convênio, prefeitura ou empresa."}
+              : "Tratamentos e planos de pacientes, e contratos com convênio ou empresa."}
           </p>
         </div>
         <div className="page-actions">
@@ -1031,7 +1029,7 @@ export const AdminContratos: React.FC<{ context: AdminContextResponse; soPacient
         </button>
         {!soPaciente && (
           <button type="button" role="tab" aria-selected={tab === "convenio"} className={tab === "convenio" ? "is-active" : ""} onClick={() => setTab("convenio")}>
-            <Building2 size={15} /> Convênios e prefeituras <span>{count("convenio")}</span>
+            <Building2 size={15} /> Convênios e empresas <span>{count("convenio")}</span>
           </button>
         )}
       </div>
@@ -1103,7 +1101,7 @@ export const AdminContratos: React.FC<{ context: AdminContextResponse; soPacient
                 {open.c && !open.form && (
                   <p>
                     <span className={`badge ${open.c.expired ? "badge-warn" : STATUS_BADGE[open.c.status]}`}>{open.c.expired ? "Vencido" : STATUS_LABEL[open.c.status]}</span>{" "}
-                    {open.c.kind === "paciente" ? "Contrato de paciente" : "Convênio, prefeitura ou empresa"}
+                    {open.c.kind === "paciente" ? "Contrato de paciente" : "Convênio ou empresa"}
                   </p>
                 )}
               </div>

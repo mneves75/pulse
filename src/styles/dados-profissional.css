@@ -10,19 +10,6 @@
 .dp-grid .field-label small { font-weight: 500; color: var(--tinta-3); }
 .dp .input.is-invalid { box-shadow: inset 0 0 0 1.5px var(--erro); }
 .dp-err { color: var(--erro) !important; }
-.dp-bpa {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0;
-  padding: 8px 12px;
-  border-radius: var(--raio-sm);
-  font-size: 13px;
-  line-height: 1.35;
-}
-.dp-bpa svg { flex-shrink: 0; }
-.dp-bpa.is-ok { background: var(--ok-suave); color: var(--ok); }
-.dp-bpa.is-warn { background: var(--alerta-suave); color: var(--alerta); }
 
 /* Na lista de funcionários */
 .ac-prof-line { display: block; font-size: 12.5px; color: var(--tinta-3); margin-top: 2px; }

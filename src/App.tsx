@@ -17,7 +17,6 @@ import { AuthGate } from "./components/AuthGate";
 import { SessionLockOverlay } from "./components/SessionLockOverlay";
 import { PulsoLogo } from "./components/PulsoLogo";
 import { PrimeiroAcesso } from "./components/PrimeiroAcesso";
-import { marcarNovidadesVistas, novidadesPara, novidadesVistas } from "./lib/novidades";
 import type { PrimeiroAcesso as PrimeiroAcessoStatus } from "./lib/api";
 import { ClinicLandingPage } from "./pages/ClinicLandingPage";
 
@@ -30,8 +29,6 @@ const TriagePage = lazy(() =>
 const ProposalPage = lazy(() =>
   import("./pages/ProposalPage").then((m) => ({ default: m.ProposalPage })),
 );
-// Novidades em tela cheia, antes do painel: só baixa quando aparece.
-const NovidadesTela = lazy(() => import("./components/novidades/NovidadesTela"));
 const TvPanelPage = lazy(() =>
   import("./pages/TvPanelPage").then((m) => ({ default: m.TvPanelPage })),
 );
@@ -47,19 +44,12 @@ const AdminCrm = lazy(() =>
 const AdminRadar = lazy(() =>
   import("./pages/AdminRadar").then((m) => ({ default: m.AdminRadar })),
 );
-const AdminSusRadar = lazy(() =>
-  import("./pages/AdminSusRadar").then((m) => ({ default: m.AdminSusRadar })),
-);
 const AdminFinance = lazy(() =>
   import("./pages/AdminFinance").then((m) => ({ default: m.AdminFinance })),
 );
 const AdminSiteStudio = lazy(() =>
   import("./pages/AdminSiteStudio").then((m) => ({ default: m.AdminSiteStudio })),
 );
-const AdminAgency = lazy(() =>
-  import("./pages/AdminAgency").then((m) => ({ default: m.AdminAgency })),
-);
-const ConsultaSus = lazy(() => import("./pages/ConsultaSus").then((m) => ({ default: m.ConsultaSus })));
 const MeuPerfil = lazy(() => import("./pages/MeuPerfil").then((m) => ({ default: m.MeuPerfil })));
 const AdminPacientes = lazy(() =>
   import("./pages/AdminPacientes").then((m) => ({ default: m.AdminPacientes })),
@@ -71,16 +61,12 @@ const AdminConexoes = lazy(() =>
   import("./pages/AdminConexoes").then((m) => ({ default: m.AdminConexoes })),
 );
 const AdminServicos = lazy(() => import("./pages/AdminServicos").then((m) => ({ default: m.AdminServicos })));
-const AdminBpa = lazy(() => import("./pages/AdminBpa").then((m) => ({ default: m.AdminBpa })));
 const AdminRelatorios = lazy(() => import("./pages/AdminRelatorios").then((m) => ({ default: m.AdminRelatorios })));
 const AdminContratos = lazy(() => import("./pages/AdminContratos").then((m) => ({ default: m.AdminContratos })));
 const AdminAtendimentos = lazy(() =>
   import("./pages/AdminAtendimentos").then((m) => ({ default: m.AdminAtendimentos })),
 );
 const AdminIa = lazy(() => import("./pages/AdminIa").then((m) => ({ default: m.AdminIa })));
-const AdminPedagio = lazy(() =>
-  import("./pages/AdminPedagio").then((m) => ({ default: m.AdminPedagio })),
-);
 
 const THEME_STORAGE_KEY = "pulso_theme";
 /** "Fazer depois" vale até fechar a aba: no próximo acesso o assistente volta, até terminar. */
@@ -126,16 +112,6 @@ export const App: React.FC = () => {
   const [adminRefreshing, setAdminRefreshing] = useState<boolean>(false);
   const [primeiroAcesso, setPrimeiroAcesso] = useState<PrimeiroAcessoStatus | null>(null);
   const [sessionLocked, setSessionLocked] = useState<boolean>(false);
-  // Novidades só abrem depois de saber se há primeiro acesso na frente.
-  const [paChecado, setPaChecado] = useState(false);
-  // Aberta pelo ✨ da barra lateral (fora isso, abre sozinha uma vez por versão).
-  const [novidadesManual, setNovidadesManual] = useState(false);
-  const [, setNovidadesRev] = useState(0);
-  useEffect(() => {
-    const abrir = () => setNovidadesManual(true);
-    window.addEventListener("pulso:novidades", abrir);
-    return () => window.removeEventListener("pulso:novidades", abrir);
-  }, []);
 
   useEffect(() => {
     applyThemeToDom(theme);
@@ -203,7 +179,7 @@ export const App: React.FC = () => {
     }
   }, []);
 
-  // Cadastro de profissional mudou (CBO, conselho…): relê a clínica para o prontuário abrir a ficha certa.
+  // Cadastro de profissional mudou (especialidade, CRO…): relê a clínica para o prontuário abrir a ficha certa.
   const clinicaAtualId = adminCtx?.clinic?.id;
   useEffect(() => {
     const reler = () => void loadAdminState(clinicaAtualId);
@@ -211,23 +187,14 @@ export const App: React.FC = () => {
     return () => window.removeEventListener("pulso:contexto", reler);
   }, [loadAdminState, clinicaAtualId]);
 
-  useEffect(() => {
-    const uid = adminCtx?.user?.id || auth?.user?.id;
-    if (primeiroAcesso?.mostrar && uid) marcarNovidadesVistas(uid);
-  }, [primeiroAcesso, adminCtx, auth]);
-
   const verPrimeiroAcesso = useCallback(async () => {
     try {
       if (window.sessionStorage.getItem(PRIMEIRO_ACESSO_DEPOIS)) return;
     } catch {
       // ignore
     }
-    try {
-      const st = await api.growth.primeiroAcesso().catch(() => null);
-      if (st?.mostrar) setPrimeiroAcesso(st);
-    } finally {
-      setPaChecado(true);
-    }
+    const st = await api.growth.primeiroAcesso().catch(() => null);
+    if (st?.mostrar) setPrimeiroAcesso(st);
   }, []);
 
   useEffect(() => {
@@ -435,39 +402,11 @@ export const App: React.FC = () => {
 
   const badges: AdminShellBadges = {
     riskCount: overview?.immediateActions?.length || 0,
-    // Só o que pede ação na clínica (código revogado, preço caiu, regra mudou).
-    susChangesCount: overview?.susClinicAlerts || 0,
   };
 
   const refreshActive = () => {
     if (adminCtx?.clinic?.id) void loadAdminState(adminCtx.clinic.id);
   };
-
-  // Novidades: tela própria, antes do painel. Quem nunca viu esta versão não vê o painel por trás.
-  const uidNovidades = adminCtx?.user?.id || auth.user?.id || "";
-  const novidadesPendentes = Boolean(uidNovidades) && !novidadesVistas(uidNovidades) && novidadesPara(accesses).length > 0;
-  const abrindo = (
-    <div className="auth-stage" style={{ background: "#050a1c" }}>
-      <span className="pulso-brand-mark">
-        <PulsoLogo size={22} />
-      </span>
-    </div>
-  );
-  if (novidadesManual || (novidadesPendentes && adminCtx && paChecado && !primeiroAcesso?.mostrar)) {
-    const entrar = (href?: string) => {
-      if (uidNovidades) marcarNovidadesVistas(uidNovidades);
-      setNovidadesManual(false);
-      setNovidadesRev((r) => r + 1);
-      if (href) navigate(href);
-    };
-    return (
-      <Suspense fallback={abrindo}>
-        <NovidadesTela accesses={accesses} nome={adminCtx?.user?.name || auth.user?.name || ""} onEntrar={entrar} />
-      </Suspense>
-    );
-  }
-  // Ainda decidindo (primeiro acesso ou novidades): segura o painel para não piscar.
-  if (novidadesPendentes && !paChecado) return abrindo;
 
   return (
     <AdminShell
@@ -532,39 +471,28 @@ export const App: React.FC = () => {
           {route.section === "radar" && (
             <AdminRadar context={adminCtx} onRefreshContext={refreshActive} />
           )}
-          {route.section === "sus" && <AdminSusRadar context={adminCtx} />}
           {route.section === "financeiro" && (
             <AdminFinance context={adminCtx} onRefreshContext={refreshActive} />
           )}
           {route.section === "site" && (
             <AdminSiteStudio context={adminCtx} onRefreshContext={refreshActive} />
           )}
-          {route.section === "agencia" && (
-            <AdminAgency
-              context={adminCtx}
-              onSelectClinic={handleSelectClinic}
-              onRefreshContext={refreshActive}
-            />
-          )}
           {route.section === "pacientes" && (
             <AdminPacientes key={route.id || "lista"} context={adminCtx} onRefreshContext={refreshActive} initialOpenId={route.id || null} />
           )}
-          {route.section === "consulta" && <ConsultaSus code={route.id} />}
           {route.section === "perfil" && <MeuPerfil theme={theme} onToggleTheme={toggleTheme} onSaved={refreshActive} />}
           {route.section === "conversas" && <AdminConversas context={adminCtx} />}
           {route.section === "configuracoes" && <AdminConexoes context={adminCtx} />}
-          {route.section === "pedagio" && <AdminPedagio />}
           {route.section === "ia" && <AdminIa />}
           {route.section === "servicos" && <AdminServicos context={adminCtx} />}
           {route.section === "relatorios" && <AdminRelatorios context={adminCtx} />}
-          {route.section === "bpa" && <AdminBpa context={adminCtx} />}
           {route.section === "contratos" && <AdminContratos context={adminCtx} soPaciente={space === "recepcao"} />}
           {route.section === "atendimentos" && <AdminAtendimentos context={adminCtx} space={space} accesses={accesses} />}
         </Suspense>
       ) : (
         <div className="panel">
           <p className="panel-title">Carregando clínica ativa...</p>
-          <p className="panel-sub">Sincronizando equipe, agenda, financeiro e inteligência SUS.</p>
+          <p className="panel-sub">Sincronizando equipe, agenda e financeiro.</p>
         </div>
       )}
 

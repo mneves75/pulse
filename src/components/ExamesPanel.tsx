@@ -11,18 +11,16 @@ export const EXAME_STATUS_LABEL: Record<Exame["status"], string> = {
 };
 
 export const EXAMES_COMUNS = [
+  "Radiografia panorâmica",
+  "Radiografia periapical",
+  "Radiografia interproximal (bite-wing)",
+  "Telerradiografia lateral",
+  "Documentação ortodôntica",
+  "Tomografia cone beam",
+  "Escaneamento intraoral",
   "Hemograma completo",
+  "Coagulograma",
   "Glicemia de jejum",
-  "Hemoglobina glicada",
-  "Colesterol total e frações",
-  "Triglicerídeos",
-  "Creatinina",
-  "TSH e T4 livre",
-  "Urina tipo 1",
-  "Vitamina D",
-  "Ferritina",
-  "Eletrocardiograma",
-  "Raio-X de tórax",
 ];
 
 function fmt(iso: string | null) {

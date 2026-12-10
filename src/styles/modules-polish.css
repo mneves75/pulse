@@ -1755,17 +1755,6 @@ button.kpi-card:hover {
   transition: width 200ms ease;
 }
 
-.sus-basket-row {
-  display: grid;
-  grid-template-columns: 112px minmax(0, 1fr) 96px 86px 34px;
-  gap: 10px;
-  align-items: center;
-  padding: 10px 14px;
-  border: 1px solid var(--linha);
-  border-radius: 14px;
-  background: var(--rebaixo);
-}
-
 .verdict-banner {
   display: flex;
   align-items: center;
@@ -1786,12 +1775,6 @@ button.kpi-card:hover {
   background: var(--erro-suave);
   border: 1px solid var(--erro-borda);
   color: var(--erro);
-}
-
-.agency-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
-  gap: 14px;
 }
 
 .pix-qr-box {
@@ -1875,9 +1858,6 @@ button.kpi-card:hover {
     border-left: none;
     width: 100%;
     justify-content: space-between;
-  }
-  .sus-basket-row {
-    grid-template-columns: 1fr auto;
   }
   .ag-wait-actions {
     flex-wrap: wrap;

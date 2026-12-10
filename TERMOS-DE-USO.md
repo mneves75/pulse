@@ -8,7 +8,7 @@ O Pulso é um sistema de gestão para clínicas, de código aberto, distribuído
 
 - Um software que **a clínica** instala e opera. O autor não hospeda a sua instalação, não tem acesso ao seu banco de dados e não recebe dados de pacientes, conversas, prontuários ou chaves.
 - É fornecido **"no estado em que se encontra"**, sem garantia de funcionamento contínuo, de resultado comercial ou de adequação a um uso específico (veja a licença MIT).
-- **Não é um dispositivo médico** e não substitui o julgamento clínico. Classificação de risco, sugestões de CID-10, alertas e respostas de IA são apoio; a decisão é sempre do profissional de saúde.
+- **Não é um dispositivo médico** e não substitui o julgamento clínico. Sugestões de CID-10, alertas e respostas de IA são apoio; a decisão é sempre do cirurgião-dentista.
 
 ## 2. Quem responde pelo quê
 
@@ -38,7 +38,7 @@ O Pulso gera cobranças Pix com a chave que a clínica informar. Ele **não** pr
 
 ## 6. Tabelas públicas
 
-CID-10, SIGTAP, CBO e municípios vêm de bases públicas do DATASUS e do IBGE. Valores e códigos podem mudar; confira na fonte oficial antes de faturar.
+O CID-10 odontológico vem da base pública do DATASUS e a lista de especialidades, do Conselho Federal de Odontologia. Códigos podem mudar; confira na fonte oficial.
 
 ## 7. Uso proibido
 

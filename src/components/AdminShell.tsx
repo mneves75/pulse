@@ -1,15 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
-  Building2,
   CalendarClock,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   ExternalLink,
-  HeartHandshake,
   Kanban,
-  Landmark,
   LogOut,
   Menu,
   MessageCircle,
@@ -18,7 +15,6 @@ import {
   Moon,
   Palette,
   Settings,
-  BookOpenCheck,
   UserCog,
   Radar,
   Search,
@@ -28,7 +24,6 @@ import {
   X,
   Stethoscope,
   BarChart3,
-  FileCheck2,
   FileSignature,
   Sparkles,
 } from "lucide-react";
@@ -39,7 +34,6 @@ import { PulsoLogo } from "./PulsoLogo";
 
 export interface AdminShellBadges {
   riskCount?: number;
-  susChangesCount?: number;
 }
 
 interface AdminShellProps {
@@ -52,7 +46,7 @@ interface AdminShellProps {
   onSelectClinic: (clinicId: string) => void;
   onToggleTheme: () => void;
   onLogout: () => void;
-  /** Espaco de trabalho atual (Recepcao, Enfermagem, Consultorio, Gestao) e os acessos da pessoa. */
+  /** Espaco de trabalho atual (Recepcao, Auxiliar, Consultorio, Gestao) e os acessos da pessoa. */
   space: Access;
   accesses: Access[];
   onSpaceChange: (space: Access) => void;
@@ -78,7 +72,7 @@ const ALL_NAV_ITEMS: NavDef[] = [
   {
     id: "atendimentos",
     label: "Atendimentos",
-    shortDesc: "Fila do dia, escuta inicial, exames e tarefas",
+    shortDesc: "Fila do dia, exames e tarefas",
     group: "operacao",
     icon: ListOrdered,
   },
@@ -127,14 +121,14 @@ const ALL_NAV_ITEMS: NavDef[] = [
   {
     id: "servicos",
     label: "Serviços",
-    shortDesc: "Consultas, exames e procedimentos, com preço e código SUS",
+    shortDesc: "Procedimentos da clínica, com preço, sinal e duração",
     group: "faturamento",
     icon: Stethoscope,
   },
   {
     id: "contratos",
     label: "Contratos",
-    shortDesc: "Pacotes de pacientes e contratos com convênio e prefeitura",
+    shortDesc: "Tratamentos parcelados e contratos com convênio",
     group: "faturamento",
     icon: FileSignature,
   },
@@ -146,46 +140,11 @@ const ALL_NAV_ITEMS: NavDef[] = [
     icon: BarChart3,
   },
   {
-    id: "sus",
-    label: "Radar SUS",
-    shortDesc: "Diff mensal DATASUS, anti-glosa e edital A4",
-    group: "faturamento",
-    icon: Landmark,
-  },
-  {
-    id: "bpa",
-    label: "BPA automático",
-    shortDesc: "Faturamento SUS da prefeitura: o arquivo do mês sai dos atendimentos",
-    group: "faturamento",
-    icon: FileCheck2,
-  },
-  {
     id: "site",
     label: "Estúdio do Site",
     shortDesc: "Editor split-screen da Landing Page pública",
     group: "crescimento",
     icon: Palette,
-  },
-  {
-    id: "agencia",
-    label: "Agência & API",
-    shortDesc: "Clonar clínicas-demo, chaves API v1 e webhooks",
-    group: "crescimento",
-    icon: Building2,
-  },
-  {
-    id: "pedagio",
-    label: "Pedágio",
-    shortDesc: "Siga no X, entre no site e, se ajudou, um cafezinho",
-    group: "crescimento",
-    icon: HeartHandshake,
-  },
-  {
-    id: "consulta",
-    label: "Consulta SUS",
-    shortDesc: "CID-10, procedimentos SIGTAP e se o SUS aceita",
-    group: "pacientes",
-    icon: BookOpenCheck,
   },
   {
     id: "perfil",
@@ -204,7 +163,7 @@ const ALL_NAV_ITEMS: NavDef[] = [
   {
     id: "configuracoes",
     label: "Configurações",
-    shortDesc: "Funcionários, WhatsApp, atendimento e IA",
+    shortDesc: "Funcionários, WhatsApp, IA, chaves de API e webhooks",
     group: "sistema",
     icon: Settings,
   },
@@ -213,7 +172,7 @@ const ALL_NAV_ITEMS: NavDef[] = [
 const GROUP_LABELS: Record<NavDef["group"], string> = {
   operacao: "Operação",
   pacientes: "Pacientes",
-  faturamento: "Caixa & SUS",
+  faturamento: "Caixa & Contratos",
   crescimento: "Crescimento",
   sistema: "Sistema",
 };
@@ -304,10 +263,10 @@ export const AdminShell: React.FC<AdminShellProps> = ({
     }
   }, [cmdOpen]);
 
-  const clinicSlug = clinic?.slug || clinics[0]?.slug || "dra-helena-vilar";
+  const clinicSlug = clinic?.slug || clinics[0]?.slug || "clinica-sorriso-demo";
   const activeNav = NAV_ITEMS.find((item) => item.id === section) || NAV_ITEMS[0];
 
-  // Busca de verdade: pacientes e, para quem atende, CID e procedimento SUS.
+  // Busca de verdade: pacientes da clínica.
   useEffect(() => {
     const q = cmdQuery.trim();
     if (!cmdOpen || q.length < 2) {
@@ -332,29 +291,13 @@ export const AdminShell: React.FC<AdminShellProps> = ({
       } catch {
         /* sem acesso ou sem rede */
       }
-      if (space !== "recepcao" && space !== "gestao") {
-        try {
-          const r = (await api.sus.search({ q, type: "all", limit: 4 })) as unknown as {
-            procedures?: Array<{ codigo: string; codigoFormatado: string; descricao: string }>;
-            cids?: Array<{ codigo: string; descricao: string }>;
-          };
-          for (const c of (r.cids || []).slice(0, 4)) {
-            hits.push({ id: `cid-${c.codigo}`, group: "CID-10", label: c.descricao, sub: "Ver na Consulta SUS", run: () => navigate(`/admin/consulta/${encodeURIComponent(c.codigo)}`) });
-          }
-          for (const p of (r.procedures || []).slice(0, 4)) {
-            hits.push({ id: `sig-${p.codigo}`, group: "SIGTAP", label: p.descricao, sub: p.codigoFormatado, run: () => navigate(`/admin/consulta/${encodeURIComponent(p.codigo)}`) });
-          }
-        } catch {
-          /* base SUS fora do ar */
-        }
-      }
       if (alive) setRemoteHits(hits);
     }, 220);
     return () => {
       alive = false;
       window.clearTimeout(t);
     };
-  }, [cmdQuery, cmdOpen, space]);
+  }, [cmdQuery, cmdOpen]);
 
   const commandActions = useMemo(() => {
     const list: Array<{
@@ -442,9 +385,6 @@ export const AdminShell: React.FC<AdminShellProps> = ({
   const renderBadge = (id: AdminSection) => {
     if (id === "radar" && badges?.riskCount && badges.riskCount > 0) {
       return <span className="fx-nav-badge">{badges.riskCount}</span>;
-    }
-    if (id === "sus" && badges?.susChangesCount && badges.susChangesCount > 0) {
-      return <span className="fx-nav-badge">{badges.susChangesCount}</span>;
     }
     return null;
   };
@@ -641,15 +581,6 @@ export const AdminShell: React.FC<AdminShellProps> = ({
             >
               {theme === "dark" ? <Sun size={16} strokeWidth={1.9} /> : <Moon size={16} strokeWidth={1.9} />}
             </button>
-            <button
-              type="button"
-              className="px-icon-btn"
-              onClick={() => window.dispatchEvent(new Event("pulso:novidades"))}
-              title="Novidades desta versão"
-              aria-label="Novidades desta versão"
-            >
-              <Sparkles size={16} strokeWidth={1.9} />
-            </button>
             <button type="button" className="px-icon-btn" onClick={onLogout} title="Sair do painel" aria-label="Sair do painel">
               <LogOut size={16} strokeWidth={1.9} />
             </button>
@@ -705,7 +636,7 @@ export const AdminShell: React.FC<AdminShellProps> = ({
                 ref={cmdInputRef}
                 className="cmd-input"
                 type="text"
-                placeholder={space === "gestao" ? "Paciente, tela, clínica ou ação..." : space === "recepcao" ? "Paciente ou tela..." : "Paciente, CID, procedimento SUS ou tela..."}
+                placeholder={space === "gestao" ? "Paciente, tela, clínica ou ação..." : "Paciente ou tela..."}
                 value={cmdQuery}
                 onChange={(e) => setCmdQuery(e.target.value)}
                 onKeyDown={handleCmdKeyDown}

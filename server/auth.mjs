@@ -13,6 +13,7 @@ import {
   verifyPasswordAsync,
 } from "./db.mjs";
 import {
+  DEMO_CLINIC_ID,
   DEMO_EMAIL,
   LEGACY_DEMO_PASSWORD,
   demoPassword,
@@ -252,10 +253,10 @@ export function resolveClinicForUser(db, req) {
 }
 
 /*
- * Acessos por equipe (no espirito das lotacoes do PEC/e-SUS APS). Uma pessoa pode ter varios.
+ * Acessos por equipe. Uma pessoa pode ter varios.
  * - recepcao: agenda, fila, conversas, cadastro, tarefas, baixa do pagamento do dia. Nunca prontuario.
- * - enfermagem: fila, escuta inicial, prontuario.
- * - profissional: fila, atendimento, prontuario, exames.
+ * - enfermagem: auxiliar e técnico em saúde bucal (ASB/TSB): fila, prontuario, exames.
+ * - profissional: o dentista: fila, atendimento, prontuario, exames.
  * - gestao: tudo (dono e administrador).
  * O seletor de espaco do painel e so interface: aqui vale a soma dos acessos da pessoa.
  */
@@ -330,9 +331,6 @@ export function isAllowedByAccess(req) {
     return m === "GET";
   }
   if (path.startsWith("/whatsapp/")) return R;
-  if (/^\/sus\/(search|procedures|cids)(\/|$)/.test(path)) return clinical;
-  // Conferir se o SUS aceita o procedimento (idade, sexo, CID, profissão) antes de faturar.
-  if (path === "/sus/validate") return m === "POST" && clinical;
   // Meu perfil: cada pessoa vê e ajusta os próprios dados.
   if (path === "/me/perfil") return m === "GET" || m === "PUT";
   // Minha foto: cada pessoa troca a própria (quem atende troca também a do site).
@@ -611,38 +609,21 @@ export function createRequireApiKey(db, requiredScope = "read") {
  */
 /**
  * Equipe de demonstração: uma pessoa de cada acesso na clínica demo, para ver o
- * Pulso como a recepção, a enfermagem e o médico veem. Não têm senha conhecida
+ * Pulso como a recepção, a auxiliar (ASB/TSB) e o dentista veem. Não têm senha conhecida
  * (senha aleatória): só entram pelo botão da demo, e só com o modo demo ligado.
+ * O dentista é um cadastro que o seed já criou na clínica demo.
  */
 export const DEMO_TEAM = {
   recepcao: { id: "usr_demo_recepcao", email: "recepcao@demo.pulso.clinic", name: "Rita Souza", accesses: "recepcao", professionalId: null },
-  enfermagem: { id: "usr_demo_enfermagem", email: "enfermagem@demo.pulso.clinic", name: "Enf. Lia Martins", accesses: "enfermagem", professionalId: null },
-  medico: { id: "usr_demo_medico", email: "medico@demo.pulso.clinic", name: "Dr. Rafael Nogueira", accesses: "profissional", professionalId: "prof_rafael", profSeed: { role: "Cardiologista", cbo: "2251-20", specialtyKey: "cardiologia", registry: "CRM-SP 164210", room: "Consultório 02" } },
-  clinico: { id: "usr_demo_clinico", email: "clinico@demo.pulso.clinic", name: "Dra. Helena Vilar", accesses: "profissional", professionalId: "prof_helena", profSeed: { role: "Médica Clínica", cbo: "2251-25", specialtyKey: "geral", registry: "CRM-SP 148920", room: "Consultório 01" } },
-  cardiologia: { id: "usr_demo_cardiologia", email: "cardiologia@demo.pulso.clinic", name: "Dr. Rafael Nogueira", accesses: "profissional", professionalId: "prof_rafael", profSeed: { role: "Cardiologista", cbo: "2251-20", specialtyKey: "cardiologia", registry: "CRM-SP 164210", room: "Consultório 02" } },
-  dentista: { id: "usr_demo_dentista", email: "dentista@demo.pulso.clinic", name: "Dra. Camila Duarte", accesses: "profissional", professionalId: "prof_camila", profSeed: { role: "Cirurgiã-Dentista", cbo: "2232-08", specialtyKey: "odontologia", registry: "CRO-SP 98421", room: "Consultório Odonto 03" } },
-  fisioterapia: { id: "usr_demo_fisioterapia", email: "fisioterapia@demo.pulso.clinic", name: "Dr. Lucas Andrade", accesses: "profissional", professionalId: "prof_lucas", profSeed: { role: "Fisioterapeuta", cbo: "2236-05", specialtyKey: "fisioterapia", registry: "CREFITO-3 142890-F", room: "Sala Fisio 04" } },
+  enfermagem: { id: "usr_demo_enfermagem", email: "asb@demo.pulso.clinic", name: "Lia Martins", accesses: "enfermagem", professionalId: null },
+  dentista: { id: "usr_demo_dentista", email: "dentista@demo.pulso.clinic", name: "Dr. Rafael Nogueira", accesses: "profissional", professionalId: "prof_rafael" },
 };
-const DEMO_CLINIC_ID = "cli_helena";
 
 function ensureDemoMember(db, key) {
   const p = DEMO_TEAM[key];
   if (!p) return null;
   if (!db.prepare("SELECT 1 FROM clinics WHERE id = ?").get(DEMO_CLINIC_ID)) return null;
-  let prof = p.professionalId ? db.prepare("SELECT id FROM professionals WHERE id = ? AND clinic_id = ?").get(p.professionalId, DEMO_CLINIC_ID) : null;
-  if (p.professionalId && p.profSeed) {
-    const nowProf = new Date().toISOString();
-    if (!prof) {
-      db.prepare(`
-        INSERT INTO professionals (id, clinic_id, name, role, cbo_code, specialty_key, registry, bio, avatar_url, room_name, commission_pct, slot_interval_min, schedule_json, active, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, '', '/clinica/medico-2.webp', ?, 45, 30, '{}', 1, ?)
-      `).run(p.professionalId, DEMO_CLINIC_ID, p.name, p.profSeed.role, p.profSeed.cbo, p.profSeed.specialtyKey, p.profSeed.registry, p.profSeed.room, nowProf);
-      prof = { id: p.professionalId };
-    } else {
-      db.prepare("UPDATE professionals SET cbo_code = COALESCE(NULLIF(cbo_code, ''), ?), specialty_key = COALESCE(NULLIF(specialty_key, ''), ?) WHERE id = ?")
-        .run(p.profSeed.cbo, p.profSeed.specialtyKey, p.professionalId);
-    }
-  }
+  const prof = p.professionalId ? db.prepare("SELECT id FROM professionals WHERE id = ? AND clinic_id = ?").get(p.professionalId, DEMO_CLINIC_ID) : null;
   const now = new Date().toISOString();
   let row = db.prepare("SELECT * FROM users WHERE id = ?").get(p.id);
   if (!row) {
@@ -946,10 +927,10 @@ export function createAuthRouter(db, { rateLimiter = createRateLimiter() } = {})
     const owner = db
       .prepare("SELECT * FROM users WHERE lower(email) = ? AND active = 1 LIMIT 1")
       .get(DEMO_EMAIL);
-    // Entrar como alguém da equipe demo (recepção, enfermagem, médico). Só se a dona demo existe.
+    // Entrar como alguém da equipe demo (recepção, auxiliar, dentista). Só se a dona demo existe.
     const as = String(req.body?.as || "").trim();
     if (as && as !== "gestao" && !DEMO_TEAM[as]) {
-      return res.status(400).json({ error: "Escolha recepção, enfermagem ou médico.", code: "INVALID_DEMO_ROLE" });
+      return res.status(400).json({ error: "Escolha recepção, auxiliar ou dentista.", code: "INVALID_DEMO_ROLE" });
     }
     const demoUser = owner && DEMO_TEAM[as] ? ensureDemoMember(db, as) : owner;
 

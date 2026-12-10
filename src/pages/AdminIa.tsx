@@ -305,23 +305,23 @@ export const AdminIa: React.FC = () => {
           <p className="iac-nunca">Sempre, sem exceção: não diagnostica, não indica remédio, emergência vai para o 192 e não pede documento.</p>
         </section>
 
-        {/* Assistente do médico */}
+        {/* Assistente do dentista */}
         <section className="iac-card">
           <span className="iac-card-selo t-lilas">
             <Stethoscope size={22} />
           </span>
-          <h3>Assistente do médico</h3>
+          <h3>Assistente do dentista</h3>
           <p>O botão IA dentro do atendimento: o profissional conversa e decide.</p>
           <EscolhaModelo valor={s.modelos.medico} padrao={d.modeloPadrao} catalogo={d.catalogo} uso="medico" dolar={dolar} onChange={(m) => void salvar({ modelos: { ...s.modelos, medico: m } }, "Modelo do assistente salvo.")} />
           <div className="iac-sws">
             <Interruptor on={pm.ativo} titulo="Ligado" onChange={(v) => void salvar({ permissoes: { ...s.permissoes, medico: { ...pm, ativo: v } } })} />
-            <Interruptor on={pm.profissional} disabled={!pm.ativo} titulo="Médicos e profissionais usam" onChange={(v) => void salvar({ permissoes: { ...s.permissoes, medico: { ...pm, profissional: v } } })} />
-            <Interruptor on={pm.enfermagem} disabled={!pm.ativo} titulo="Enfermagem usa" onChange={(v) => void salvar({ permissoes: { ...s.permissoes, medico: { ...pm, enfermagem: v } } })} />
+            <Interruptor on={pm.profissional} disabled={!pm.ativo} titulo="Dentistas usam" onChange={(v) => void salvar({ permissoes: { ...s.permissoes, medico: { ...pm, profissional: v } } })} />
+            <Interruptor on={pm.enfermagem} disabled={!pm.ativo} titulo="Auxiliar (ASB/TSB) usa" onChange={(v) => void salvar({ permissoes: { ...s.permissoes, medico: { ...pm, enfermagem: v } } })} />
             <Interruptor
               on={pm.dadosDaConsulta}
               disabled={!pm.ativo}
               titulo="Pode ler dados da consulta"
-              texto="Idade, queixa, escuta, alergias, remédios e o rascunho do SOAP. Nunca nome nem documentos."
+              texto="Idade, queixa, alergias, remédios e o rascunho do SOAP. Nunca nome nem documentos."
               onChange={(v) => void salvar({ permissoes: { ...s.permissoes, medico: { ...pm, dadosDaConsulta: v } } })}
             />
           </div>

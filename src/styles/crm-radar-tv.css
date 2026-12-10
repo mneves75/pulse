@@ -1053,15 +1053,15 @@
   letter-spacing: 0.05em;
 }
 
-/* Autocomplete CID-10 & SIGTAP/SUS */
-.p360-sus-field {
+/* Autocomplete CID-10 odontológico */
+.p360-cid-field {
   position: relative;
   display: flex;
   flex-direction: column;
   gap: var(--sp-1);
 }
 
-.p360-sus-dropdown {
+.p360-cid-dropdown {
   position: absolute;
   top: 100%;
   left: 0;
@@ -1076,7 +1076,7 @@
   overflow-y: auto;
 }
 
-.p360-sus-opt {
+.p360-cid-opt {
   width: 100%;
   min-height: 44px;
   padding: var(--sp-2) var(--sp-3);
@@ -1091,22 +1091,22 @@
   transition: background-color 140ms ease;
 }
 
-.p360-sus-opt:last-child {
+.p360-cid-opt:last-child {
   border-bottom: 0;
 }
 
-.p360-sus-opt:hover {
+.p360-cid-opt:hover {
   background-color: var(--hover);
 }
 
-.p360-sus-opt-main {
+.p360-cid-opt-main {
   display: flex;
   flex-direction: column;
   gap: 2px;
   min-width: 0;
 }
 
-.p360-sus-code {
+.p360-cid-code {
   font-family: var(--fonte-mono);
   font-variant-numeric: tabular-nums;
   font-size: var(--fs-xs);
@@ -1114,18 +1114,9 @@
   color: var(--info);
 }
 
-.p360-sus-desc {
+.p360-cid-desc {
   font-size: var(--fs-sm);
   color: var(--tinta-1);
-}
-
-.p360-sus-price {
-  font-family: var(--fonte-mono);
-  font-variant-numeric: tabular-nums;
-  font-size: var(--fs-xs);
-  font-weight: 700;
-  color: var(--ok);
-  white-space: nowrap;
 }
 
 .p360-selected-chip {
@@ -1683,7 +1674,7 @@
   .crm-card,
   .crm-mini-btn,
   .p360-tab,
-  .p360-sus-opt,
+  .p360-cid-opt,
   .radar-tab {
     transition: none;
   }
@@ -1725,20 +1716,6 @@
     padding: 0;
   }
 }
-
-/* Atalhos: serviços da clínica com código SUS, no campo SIGTAP do prontuário */
-.p360-svc-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
-.p360-svc-chip {
-  padding: 4px 10px;
-  border: 1px solid var(--linha);
-  border-radius: 999px;
-  background: var(--superficie);
-  font: inherit;
-  font-size: 12.5px;
-  color: var(--tinta-2);
-  cursor: pointer;
-}
-.p360-svc-chip:hover { border-color: var(--acao); color: var(--acao); }
 
 /* Avisos do Radar (envio pelo WhatsApp do Pulso) */
 .radar-notice {

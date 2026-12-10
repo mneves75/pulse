@@ -1625,70 +1625,6 @@ html.sem-transicao *::after {
 }
 
 /* Banner Compacto SUS & Prefeituras */
-.rx-sus-banner {
-  flex-direction: row;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-4);
-  flex-wrap: wrap;
-  border-left: 3px solid var(--info);
-}
-
-.rx-sus-main {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--sp-3);
-  flex: 1 1 420px;
-  min-width: 0;
-}
-
-.rx-sus-icon {
-  width: 40px;
-  height: 40px;
-  border-radius: var(--raio-controle);
-  background-color: var(--info-suave);
-  color: var(--info);
-  display: grid;
-  place-items: center;
-  flex: none;
-}
-
-.rx-sus-copy {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-2);
-  min-width: 0;
-}
-
-.rx-sus-topline {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-3);
-  flex-wrap: wrap;
-}
-
-.rx-sus-comp {
-  font-size: var(--fs-xs);
-  font-weight: 700;
-  color: var(--tinta-2);
-}
-
-.rx-sus-chips {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-2);
-  flex-wrap: wrap;
-}
-
-.rx-sus-highlight {
-  font-size: var(--fs-xs);
-  color: var(--tinta-2);
-  line-height: 1.45;
-}
-
-.rx-sus-cta {
-  flex: none;
-}
 
 /* Grafico SVG Puro Responsivo */
 .rx-chart-panel {
@@ -2288,10 +2224,6 @@ html.sem-transicao *::after {
 
   .rx-action-btns .rx-btn-compact {
     flex: 1 1 0;
-  }
-
-  .rx-sus-cta {
-    width: 100%;
   }
 }
 

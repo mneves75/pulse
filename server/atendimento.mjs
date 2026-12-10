@@ -290,7 +290,7 @@ export function createAtendimentoService(db, wa, { ai = null } = {}) {
   // Atribuicao
   // ---------------------------------------------------------------------------
 
-  /** Quem atende WhatsApp: recepcao ou gestao (medico e enfermagem nao entram nas Conversas). */
+  /** Quem atende WhatsApp: recepcao ou gestao (dentista e auxiliar nao entram nas Conversas). */
   function handlesChat(clinicId, userId) {
     const row = db.prepare("SELECT role, accesses, professional_id FROM clinic_members WHERE clinic_id = ? AND user_id = ?").get(clinicId, userId);
     if (!row) return false;
@@ -308,7 +308,7 @@ export function createAtendimentoService(db, wa, { ai = null } = {}) {
 
   /** Disponivel e com menos conversas abertas (dentro do setor, se houver). */
   function pickAgent(clinicId, departmentId) {
-    // So quem atende conversa (recepcao ou gestao); medico e enfermagem nao recebem WhatsApp.
+    // So quem atende conversa (recepcao ou gestao); dentista e auxiliar nao recebem WhatsApp.
     let candidates = listMembers(clinicId).filter((m) => m.available && (m.accesses.includes("recepcao") || m.accesses.includes("gestao")));
     if (departmentId) {
       const dep = listDepartments(clinicId).find((d) => d.id === departmentId);

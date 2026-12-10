@@ -162,7 +162,7 @@ export const TvPanelPage: React.FC<{ slug: string | null }> = ({ slug }) => {
   const soundOnRef = useRef(soundOn);
   soundOnRef.current = soundOn;
 
-  const effectiveSlug = slug || "dra-helena-vilar";
+  const effectiveSlug = slug || "clinica-sorriso-demo";
 
   // A TV só abre com o código da clínica no link (?k=). Aberta pelo painel por quem é da recepção
   // ou da gestão, o código vem sozinho e entra no endereço: é esse link que vai para a TV.

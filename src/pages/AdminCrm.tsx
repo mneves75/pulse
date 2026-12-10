@@ -178,7 +178,7 @@ export const AdminCrm: React.FC<{
           <span className="page-eyebrow">Funil Comercial & Prontuário</span>
           <h1 className="page-title">CRM Kanban</h1>
           <p className="page-sub">
-            Arraste pacientes entre etapas, acompanhe o dinheiro em jogo por coluna e abra a Ficha 360° com CID-10 e SIGTAP reais.
+            Arraste pacientes entre etapas, acompanhe o dinheiro em jogo por coluna e abra a Ficha 360° com odontograma e CID-10.
           </p>
         </div>
         <div className="page-actions">

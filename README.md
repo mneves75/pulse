@@ -1,59 +1,31 @@
-<p align="center"><a href="#bugs-e-prs"><img src="https://img.shields.io/badge/%F0%9F%90%9E%20Bugs%20e%20PRs-leia%20antes%20de%20abrir-ef4444?style=for-the-badge" alt="Bugs e PRs: leia antes de abrir"></a></p>
-
-> [!IMPORTANT]
-> **Atualização grande (09/12/2026).** Se você baixou o Pulso antes e o `git pull` der erro, rode uma vez dentro da pasta:
-> ```
-> git fetch origin
-> git reset --hard origin/main
-> ```
-> Atenção: isso descarta alterações que você tenha feito no código. Depois disso o `git pull` volta a funcionar normalmente.
-
 > [!WARNING]
-> **Versão beta.** O Pulso ainda está em teste. Use com dados de demonstração e não cadastre pacientes reais até as validações terminarem. O arquivo do BPA é gerado no formato do BPA Magnético, mas confira cada remessa no BPA Magnético antes de enviar à secretaria.
+> **Versão beta.** Use com dados de demonstração e não cadastre pacientes reais até as validações terminarem.
 
 <div align="center">
 
 <img src=".github/readme/pulsinho.png" width="112" alt="Pulsinho, o mascote do Pulso" />
 
-# Pulso
+# Pulso Odonto
 
-**Sistema para clínicas. Grátis, aberto e rodando no seu PC ou VPS.**
+**Sistema para clínica odontológica: odontopediatria, ortodontia e clínica geral. Roda no seu PC ou VPS.**
 
-Agenda com sinal no Pix, recepção com caixa, prontuário com corpo, coração e arcada em 3D, BPA do SUS, WhatsApp com IA, financeiro, CRM e o site da clínica no mesmo lugar, sem mensalidade.
+Agenda com sinal no Pix, recepção com caixa, prontuário odontológico com odontograma e arcada em 3D, planos de tratamento, contratos de ortodontia, WhatsApp com IA, financeiro, CRM e o site da clínica no mesmo lugar.
 
 [![Licença MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-22c55e?style=flat-square)](./LICENSE)
 [![Node 22.13+](https://img.shields.io/badge/node-22.13%2B-3b82f6?style=flat-square&logo=node.js&logoColor=white)](https://nodejs.org)
 [![React 19](https://img.shields.io/badge/react-19-4f46e5?style=flat-square&logo=react&logoColor=white)](https://react.dev)
-[![Pix](https://img.shields.io/badge/Pix-QR%20na%20hora-32BCAD?style=flat-square&logo=pix&logoColor=white)](#recepção-e-caixa)
-[![Open source](https://img.shields.io/badge/open%20source-0800-1f56ff?style=flat-square)](#)
-
-<br />
-
-<a href="#instalação-rápida"><img src="https://img.shields.io/badge/%E2%AC%87%20Como%20instalar-1f56ff?style=for-the-badge" alt="Como instalar" height="44" /></a>
-&nbsp;
-<a href="https://x.com/mongarde_"><img src="https://img.shields.io/badge/Siga%20no%20X-000000?style=for-the-badge&logo=x&logoColor=white" alt="Seguir @mongarde_ no X" height="44" /></a>
-
-<br /><br />
-
-<img src=".github/readme/pulso-x.jpg" alt="Pulso: sistema para clínicas, grátis e de código aberto" width="100%" />
 
 </div>
 
-## 🚧 Pedágio
-
-O Pulso é grátis. O pedágio não custa nada, só faz isso aqui antes de instalar:
-
-- [ ] [Seguir o @mongarde_ no X](https://x.com/mongarde_)
-- [ ] [Visitar o deidegraca.com.br](https://deidegraca.com.br)
-- [ ] ⭐ Dar uma estrela aqui no Pulso
+Baseado no Pulso, de Matheus Mongarde, licença MIT.
 
 ## Instalação rápida
 
 **Mac ou Linux:**
 
 ```bash
-git clone https://github.com/matheusmongarde/pulse.git
-cd pulse
+git clone <endereço-deste-repositório> pulso
+cd pulso
 ./instalar.sh
 npm start
 ```
@@ -61,60 +33,36 @@ npm start
 **Windows (PowerShell):**
 
 ```powershell
-git clone https://github.com/matheusmongarde/pulse.git
-cd pulse
+git clone <endereço-deste-repositório> pulso
+cd pulso
 powershell -ExecutionPolicy Bypass -File instalar.ps1
 npm start
 ```
 
 Abra <http://127.0.0.1:4320/admin> e crie a conta de quem manda na clínica. Precisa do Node.js 22.13 ou mais novo. Prefere Docker? Veja [Docker e Dokploy](#docker-e-dokploy).
 
-Quer só dar uma olhada antes? Rode `npm run demo` no lugar de `npm start`, abra <http://127.0.0.1:4320/admin?demo> e entre na clínica de exemplo, cheia de pacientes, agenda e financeiro. A demonstração fica desligada no `npm start` e não tem senha fixa: cada instalação gera a sua e mostra no terminal. Também dá para ver como cada pessoa da equipe enxerga o sistema: `?demo=recepcao`, `?demo=enfermagem` ou `?demo=medico`.
-
-## Atualizações
-
-- **09/12/2026 · O Pulso ficou especialista. 🫀🦷** Prontuário com **coração 3D que bate** (câmaras, valvas, coronárias, ECG, eco e escores), **arcada 3D dente por dente** (cárie, canal e implante face por face, que já viram orçamento) e **mapa da dor da fisioterapia** (goniometria, força e testes especiais). **BPA do SUS automático:** a produção do mês sai das evoluções com SIGTAP, um arquivo por prefeitura, no formato do BPA Magnético. **Auditoria do SUS:** o que seria glosado (CBO, CID, sexo, idade, serviço/classificação, fora do contrato, repetido) fica segurado com o motivo, e correção é por adendo. Primeiro acesso com passo do SUS (CNES, CPF/CNS da equipe, SIGTAP e prefeituras) e uma tela de novidades para quem atualizou.
-- **09/12/2026 · Segurança.** Webhook da Meta só entra com assinatura válida; agendar, confirmar, triagem e proposta pelo site têm limite por IP; a lista pública de clínicas vem fechada; links de confirmação e triagem vencem 7 dias depois da consulta; chave de API nasce só com leitura; avisos no início do servidor quando falta `PULSO_TRUST_PROXY` ou `NODE_ENV=production`.
-- **05/12/2026 · LGPD.** Termos de uso e aviso de privacidade (com link no agendamento, na triagem e no login), **Baixar dados** e **Remover** na ficha do paciente (quem já foi atendido é arquivado e o prontuário fica guardado 20 anos) e consentimento da triagem que não vem mais marcado.
-- **05/12/2026 · Correção de segurança, atualize.** ⚠️ O agendamento pelo site não mexe mais na ficha de quem já é paciente (antes, quem sabia o telefone trocava o nome e via CPF, alergias e remédios no link da triagem). A triagem agora só **soma** alergias e remédios, nunca apaga. A recepção não recebe dado clínico nem na resposta de quando salva a ficha. Os links que vão para o paciente usam o endereço da clínica, não o que vem no pedido (configure `PULSO_PUBLIC_URL` no servidor). Só o dono cria ou tira alguém da gestão. E a **TV da recepção agora abre com um código**: clique em **TV** no painel e use o endereço que aparece (termina em `?k=...`) no aparelho da recepção.
-- **05/12/2026 · Primeira versão. 🫀** O Pulso sai do forno: agenda com sinal no Pix, recepção que recebe no Pix (QR na hora), no dinheiro (com troco) ou no cartão e fecha o caixa do dia, fila com chamada na TV por voz, prontuário com CID-10, SIGTAP e corpo 3D com zoom onde você aponta, WhatsApp com IA, financeiro, CRM, relatórios, contratos, Radar SUS e o site da clínica. Vem muito mais por aí.
+Quer só dar uma olhada antes? Rode `npm run demo` no lugar de `npm start`, abra <http://127.0.0.1:4320/admin?demo> e entre na **Clínica Sorriso Demo**: quatro dentistas (clínico geral, ortodontia, odontopediatria e endodontia), crianças com responsável, agenda de hoje e da semana, odontogramas, planos de tratamento e um contrato de ortodontia com parcelas mensais. Todos os dados são fictícios. A demonstração fica desligada no `npm start` e não tem senha fixa: cada instalação gera a sua e mostra no terminal. Também dá para ver como cada pessoa da equipe enxerga o sistema: `?demo=recepcao`, `?demo=enfermagem` (auxiliar ASB/TSB) ou `?demo=dentista`.
 
 ## Sobre
 
-Sistema de gestão para clínicas particulares e credenciadas ao SUS. Junta o site que agenda sozinho, a recepção, o consultório e a gestão numa aplicação local, com dados em SQLite na sua máquina.
+Junta o site que agenda sozinho, a recepção, o consultório odontológico e a gestão numa aplicação local, com dados em SQLite na sua máquina.
 
-> Cada pessoa da equipe vê só o que é dela, no espírito do PEC: a recepção cuida de fila, agenda, conversas e caixa e **nunca vê prontuário**; a enfermagem faz a escuta; quem atende abre o prontuário; a gestão vê tudo.
+> Cada pessoa da equipe vê só o que é dela: a recepção cuida de fila, agenda, conversas e caixa e **nunca vê prontuário**; a auxiliar (ASB/TSB) acompanha a fila e apoia o dentista; o dentista abre o prontuário e o odontograma; a gestão vê tudo.
 
 ## O que o sistema reúne
 
 - **Site da clínica e agendamento:** página pronta com fotos, serviços e horários livres. O paciente marca sozinho e paga o sinal no Pix; horário ocupado é recusado.
 - **Agenda Blindada:** dia e semana, encaixes, bloqueios, confirmação e reagendamento pelo link do paciente.
 - **Recepção e caixa:** fila do dia, chegada, Pix com QR e copia e cola gerado na hora, dinheiro com troco, cartão, e o caixa de hoje separado por forma de pagamento.
-- **Fila e TV:** chamada na TV da recepção com voz em português, sala de espera ao vivo e prioridade por risco. A TV abre com um código secreto no link: clique em **TV** no painel e use esse endereço no aparelho.
-- **Prontuário:** evolução com CID-10 (15.615) e SIGTAP (5.572), problemas do paciente, exames, anexos, impressão A4 e mapa do corpo em 3D.
-- **Especialidades:** cardiologia com coração 3D, odontologia com arcada 3D e odontograma, fisioterapia com mapa da dor, cada uma com a ficha do seu CBO.
-- **BPA e auditoria do SUS:** arquivo do BPA Magnético por prefeitura, gerado das evoluções, com a auditoria segurando o que seria glosado.
-- **Conversas no WhatsApp:** todas as conversas da clínica num lugar, setores, e uma IA que responde, triagem e passa para a equipe em assunto de saúde.
-- **CRM e recuperação:** funil Kanban, orçamentos parados, faltas e retornos vencidos com mensagem pronta.
-- **Financeiro:** quanto entrou, quanto sobrou, repasse por profissional, recibo A4 e cobrança Pix.
-- **Relatórios e contratos:** números do mês, pacotes com parcelas e sessões, convênios com teto.
-- **Radar SUS:** base oficial DATASUS/SIGTAP, preço SUS de cada serviço e mudanças da tabela mês a mês.
-- **Agência e API:** clone uma clínica de exemplo, chaves de API e webhooks para n8n, ZapFlow e afins.
-
-## Telas
-
-| | |
-| --- | --- |
-| ![Raio-X do dia](.github/readme/raiox.png) | ![Recepção recebendo no Pix](.github/readme/recepcao-pix.png) |
-| **Raio-X do dia:** caixa garantido, dinheiro em risco e a fila do que fazer agora. | **Recepção:** Pix com QR na hora, dinheiro com troco e o caixa de hoje. |
-| ![Prontuário com corpo 3D](.github/readme/prontuario-3d.png) | ![Agenda](.github/readme/agenda.png) |
-| **Prontuário:** problemas, evolução e o corpo 3D para marcar onde dói. | **Agenda Blindada:** sala de espera, sinal no Pix e encaixes. |
-| ![Conversas](.github/readme/conversas.png) | ![Financeiro](.github/readme/financeiro.png) |
-| **Conversas:** WhatsApp da clínica por setor, com IA. | **Financeiro:** recebido, sobra do mês e repasse. |
-| ![CRM](.github/readme/crm-kanban.png) | ![Site da clínica](.github/readme/landing.png) |
-| **CRM Kanban:** do lead do site ao paciente fiel. | **Site da clínica:** agenda sozinho, com sinal no Pix. |
-| ![Relatórios](.github/readme/relatorios.png) | ![TV da recepção](.github/readme/modo-tv.png) |
-| **Relatórios:** atendimentos, faltas e receita do mês. | **TV da recepção:** chama o paciente por voz. |
+- **Fila e TV:** chamada na TV da recepção com voz em português e sala de espera ao vivo. A TV abre com um código secreto no link: clique em **TV** no painel e use esse endereço no aparelho.
+- **Prontuário odontológico:** evolução com CID-10 odontológico (K00–K14, S02.5 e S03.2), odontograma por dente e face com arcada 3D, problemas do paciente, exames, anexos, receitas e impressão A4.
+- **Planos de tratamento:** os dentes marcados no odontograma viram plano com preço, que o paciente aprova pelo link.
+- **Contratos:** ortodontia e outros tratamentos com parcelas mensais, convênios e empresas.
+- **Conversas no WhatsApp:** todas as conversas da clínica num lugar, setores, e uma IA que responde e passa para a equipe em assunto de saúde.
+- **CRM e recuperação:** funil Kanban, planos parados, faltas e retornos vencidos com mensagem pronta.
+- **Financeiro:** quanto entrou, quanto sobrou, repasse por dentista, recibo A4 e cobrança Pix.
+- **Relatórios:** atendimentos, faltas e receita do mês.
+- **API e webhooks:** chaves de API v1 e webhooks assinados para n8n e afins, em **Configurações → API e webhooks**.
 
 ## Recepção e caixa
 
@@ -126,16 +74,16 @@ A recepcionista recebe direto na fila do dia, em **Atendimentos**. Todo paciente
 | **Dinheiro** | Informe quanto o paciente entregou e o Pulso mostra o troco. |
 | **Débito ou crédito** | Passou na maquininha, confirma. |
 
-Ao lado da fila fica o **Caixa de hoje**: o total do dia e quanto entrou em dinheiro, Pix, débito e crédito. O dinheiro é o que tem que estar na gaveta no fim do dia. Relatórios, despesas e repasse ficam com a gestão.
+Ao lado da fila fica o **Caixa de hoje**: o total do dia e quanto entrou em dinheiro, Pix, débito e crédito. Relatórios, despesas e repasse ficam com a gestão.
 
 A chave Pix da clínica é cadastrada pela gestão em **Estúdio do Site**. Sem ela, o botão de gerar QR avisa o que falta.
 
 ## Tecnologias
 
-- **Interface:** React 19, TypeScript, Vite, three.js (corpo 3D) e lucide-react.
+- **Interface:** React 19, TypeScript, Vite, three.js (arcada 3D) e lucide-react.
 - **Servidor:** Node.js, Express 5 e módulos ES.
 - **Persistência:** SQLite local (`node:sqlite`), com as tabelas criadas e atualizadas pelo próprio servidor.
-- **Integrações:** Pix EMVCo com QR, WhatsApp, provedores de IA com chave própria, base DATASUS/SIGTAP, webhooks e API v1.
+- **Integrações:** Pix EMVCo com QR, WhatsApp, provedores de IA com chave própria, webhooks e API v1.
 
 ## Requisitos
 
@@ -148,8 +96,6 @@ A chave Pix da clínica é cadastrada pela gestão em **Estúdio do Site**. Sem 
 Com o instalador (instala as dependências e gera a interface):
 
 ```bash
-git clone https://github.com/matheusmongarde/pulse.git
-cd pulse
 ./instalar.sh        # no Windows: powershell -ExecutionPolicy Bypass -File instalar.ps1
 npm start
 ```
@@ -175,7 +121,7 @@ docker run -d --name pulso --restart unless-stopped -p 4320:4320 -v pulso-data:/
 
 Abra <http://127.0.0.1:4320/admin>. Para parar e iniciar de novo: `docker stop pulso` e `docker start pulso`. Os dados continuam no volume `pulso-data`.
 
-**No Dokploy:** crie um serviço do tipo **Application**, escolha **GitHub** como fonte e informe `https://github.com/matheusmongarde/pulse`. O Dokploy acha o `Dockerfile` sozinho. Coloque a porta do container `4320`, ligue um domínio com HTTPS pelo proxy da plataforma e adicione um volume persistente com destino **`/app/data`**.
+**No Dokploy:** crie um serviço do tipo **Application** apontando para este repositório. O Dokploy acha o `Dockerfile` sozinho. Coloque a porta do container `4320`, ligue um domínio com HTTPS pelo proxy da plataforma e adicione um volume persistente com destino **`/app/data`**.
 
 - **`/app/data` é obrigatório:** é ali que ficam o banco, a chave de criptografia, a sessão do WhatsApp, fotos, exames e anexos. Sem o volume, tudo some a cada deploy.
 - **Crie sua conta logo depois do deploy.** Em produção, a primeira conta pede o **código de instalação** que aparece no log do servidor ao iniciar (ou o valor de `PULSO_SETUP_TOKEN`).
@@ -217,12 +163,11 @@ Na primeira vez que abre o painel, o Pulso pede a conta de quem manda na clínic
 
 1. **Clínica:** nome, especialidade, WhatsApp e endereço.
 2. **Horário:** dias e horas de atendimento.
-3. **Equipe:** se você também atende e quem mais atende.
-4. **Serviços:** o que a clínica oferece, quanto custa e, se atende SUS, o código SIGTAP.
-5. **SUS (só se atende SUS):** CNES e as prefeituras que pagam, já com contrato criado.
-6. **Pagamento:** chave Pix e se cobra sinal no agendamento.
+3. **Equipe:** se você também atende e quais dentistas atendem, com a especialidade do CFO e o número no CRO.
+4. **Serviços:** o que a clínica oferece e quanto custa.
+5. **Pagamento:** chave Pix e se cobra sinal no agendamento.
 
-Dá para pular e voltar depois. Recepção, enfermagem e profissionais entram com o acesso que a gestão der para cada um.
+Dá para pular e voltar depois. Recepção, auxiliares e dentistas entram com o acesso que a gestão der para cada um.
 
 ### Esqueceu a senha?
 
@@ -242,22 +187,22 @@ No Docker: `docker exec -it pulso node scripts/usuario.mjs --email voce@clinica.
 | `npm run build` | Gera a interface de produção em `dist/`. |
 | `npm run typecheck` | Verifica os tipos TypeScript sem emitir arquivos. |
 | `npm start` | Inicia o servidor Express e serve a aplicação. |
-| `npm test` | Roda a bateria de testes: Pix, agenda, fila, recepção e caixa, prontuário, SUS, IA e segurança. |
+| `npm test` | Roda a bateria de testes: Pix, agenda, fila, recepção e caixa, prontuário e odontograma, IA e segurança. |
 
 ## Estrutura do projeto
 
 ```text
-server/                 API, SQLite, regras de negócio e integrações
-server/fila.mjs         Fila do dia, recepção, caixa, exames e tarefas
-server/pix.mjs          Pix EMVCo (payload, CRC16 e QR)
-server/datasus.mjs      Base DATASUS/SIGTAP e diferenças do mês
-server/whatsapp.mjs     WhatsApp e conversas
-server/ai.mjs           IA das conversas e do consultório
-server/bpa.mjs          Produção do mês e arquivo do BPA Magnético
-src/                    Aplicação React e telas
-public/anatomia/        Modelos 3D (corpo, coração, arcada e vasos)
-scripts/                Testes e o utilitário de usuário
-data/                   Banco local, chaves e arquivos (nunca vai para o git)
+server/                         API, SQLite, regras de negócio e integrações
+server/fila.mjs                 Fila do dia, recepção, caixa, exames e tarefas
+server/pix.mjs                  Pix EMVCo (payload, CRC16 e QR)
+server/especialidades-odonto.mjs  Especialidades reconhecidas pelo CFO
+server/whatsapp.mjs             WhatsApp e conversas
+server/ai.mjs                   IA das conversas e do consultório
+src/                            Aplicação React e telas
+src/lib/cid10-odonto.mjs        CID-10 odontológico (fonte: DATASUS)
+public/anatomia/                Modelo 3D da arcada
+scripts/                        Testes e o utilitário de usuário
+data/                           Banco local, chaves e arquivos (nunca vai para o git)
 ```
 
 ## Dados e segurança
@@ -277,35 +222,12 @@ Dados de saúde são **dados sensíveis** pela LGPD. A clínica que instala o Pu
 - **Cópia dos dados (art. 18):** na ficha do paciente, a gestão clica em **Baixar dados** e recebe um arquivo com cadastro, consultas, prontuário, exames, pagamentos e conversas.
 - **Saída do cadastro:** **Remover** na ficha. Quem já foi atendido é **arquivado** (some das listas e do CRM, e o prontuário fica guardado 20 anos, como manda a Lei 13.787/2018). Quem nunca foi atendido é apagado de verdade.
 - **Consentimento sem caixa marcada:** na triagem o paciente marca sozinho que leu o aviso.
-- **Registro de acessos:** login, exportação, remoção e mudanças sensíveis ficam no registro de auditoria.
+- **Registro de acessos:** login, exportação, remoção e mudanças sensíveis ficam no registro de auditoria, encadeado para mostrar se alguém mexeu.
 - **Cada um vê o seu:** recepção sem prontuário, TV só com primeiro nome e inicial, link de triagem secreto.
 
-## Documentação relacionada
+## Créditos
 
-- [Termos de uso](./TERMOS-DE-USO.md)
-- [Aviso de privacidade](./POLITICA-DE-PRIVACIDADE.md)
-
-## Projeto
-
-Pulso é desenvolvido por [Matheus Mongarde](https://github.com/matheusmongarde).
-
-### Créditos
-
+- Baseado no [Pulso](https://github.com/matheusmongarde/pulse), de Matheus Mongarde, licença MIT (veja [`LICENSE`](./LICENSE)).
 - Mascote feito com o [Open Bot Avatar](https://github.com/DominikScholz/open-bot-avatar) (MIT).
-- Modelo 3D do corpo: *Écorché*, licença [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) (veja `public/anatomia`).
-- Coração, arcada e vasos em 3D: [BodyParts3D](https://lifesciencedb.jp/bp3d/) © The Database Center for Life Science (DBCLS), licença [CC BY-SA 2.1 Japão](https://creativecommons.org/licenses/by-sa/2.1/jp/), empacotados via OrganUI (código MIT).
-- Fotos dos especialistas: [Pexels](https://www.pexels.com) (Polina Zimmerman, Antoni Shkraba e outros; veja `public/novidades/CREDITOS.md`).
-- Arquivo do BPA no formato do [bpa_automatico](https://github.com/matheusmongarde/bpa_automatico).
-- Tabelas SIGTAP, CID-10 e municípios: dados públicos do DATASUS e do IBGE.
-
-## Bugs e PRs
-
-**Este projeto é de vocês.** O código está inteiro aqui, de graça. Baixe, modifique, adapte para o seu cliente, venda, monte sua empresa em cima dele e vá ganhar dinheiro. Sério, fique à vontade: foi para isso que ele foi aberto.
-
-**Não aceitamos Pull Requests.** 🙏 Não é falta de humildade: PR foge do escopo do projeto e atrapalha o desenvolvimento local. Quer algo diferente? Faça um fork e deixe do seu jeito. Os Pull Requests estão desligados neste repositório.
-
-**Achou um bug ou um problema?** Abra uma [issue](../../issues) contando o que aconteceu e como reproduzir. A gente vai ter o maior prazer do mundo em corrigir. 💙
-
-**Não colocamos empresas comerciais nos nossos projetos.** Todas as funções são grátis, 0800, para todo mundo. Integração, patrocínio ou serviço pago de terceiro não entra, nem por PR nem por issue.
-
-**Bots abrindo PR e issue automática:** economizem seus tokens. Vão ser fechados sem leitura. 😄
+- Arcada em 3D: veja `public/anatomia/CREDITOS.md`.
+- CID-10: dados públicos do DATASUS. Especialidades: Conselho Federal de Odontologia.
