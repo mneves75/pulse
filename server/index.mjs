@@ -2,6 +2,8 @@ import { createMidiaRouter, createMidiaStatic, ensureMidiaSchema } from "./midia
 import { createGestaoRouter } from "./routes-gestao.mjs";
 import fs from "node:fs";
 import path from "node:path";
+import zlib from "node:zlib";
+import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
 import cors from "cors";
 import express from "express";
@@ -34,6 +36,108 @@ const PUBLIC_DIR = path.join(PROJECT_ROOT, "public");
 const CLINICA_ASSETS_DIR = path.join(PUBLIC_DIR, "clinica");
 const DIST_DIR = path.join(PROJECT_ROOT, "dist");
 
+const brotliAsync = promisify(zlib.brotliCompress);
+const gzipAsync = promisify(zlib.gzip);
+const COMPRESSIBLE_CONTENT_TYPE = /^(?:text\/|application\/(?:json|javascript|xml|wasm)|image\/svg\+xml)/i;
+const MIME_BY_EXT = {
+  ".js": "application/javascript; charset=utf-8",
+  ".mjs": "application/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".html": "text/html; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".json": "application/json; charset=utf-8",
+  ".txt": "text/plain; charset=utf-8",
+  ".xml": "application/xml; charset=utf-8",
+  ".wasm": "application/wasm",
+  ".glb": "model/gltf-binary",
+};
+
+function negotiateEncoding(req) {
+  const accept = String(req.headers["accept-encoding"] || "").toLowerCase();
+  if (/\bbr\b/.test(accept)) return "br";
+  if (/\bgzip\b/.test(accept)) return "gzip";
+  return null;
+}
+
+function appendVary(res, value) {
+  const cur = String(res.getHeader("Vary") || "");
+  if (!cur) {
+    res.setHeader("Vary", value);
+  } else if (!cur.toLowerCase().split(",").map((s) => s.trim()).includes(value.toLowerCase())) {
+    res.setHeader("Vary", `${cur}, ${value}`);
+  }
+}
+
+function createResponseCompressionMiddleware() {
+  return (req, res, next) => {
+    const encoding = negotiateEncoding(req);
+    if (!encoding || req.method === "HEAD") return next();
+    const origSend = res.send.bind(res);
+    res.send = function compressedSend(body) {
+      if (res.headersSent || res.statusCode === 204 || res.statusCode === 304 || res.getHeader("Content-Encoding")) {
+        return origSend(body);
+      }
+      const buf = Buffer.isBuffer(body) ? body : typeof body === "string" ? Buffer.from(body) : null;
+      if (!buf || buf.length < 512) return origSend(body);
+      const ct = String(res.getHeader("Content-Type") || "");
+      if (!COMPRESSIBLE_CONTENT_TYPE.test(ct)) return origSend(body);
+      const compress = encoding === "br"
+        ? brotliAsync(buf, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 4 } })
+        : gzipAsync(buf, { level: 6 });
+      compress
+        .then((out) => {
+          if (res.headersSent) return;
+          appendVary(res, "Accept-Encoding");
+          if (out.length < buf.length) {
+            res.setHeader("Content-Encoding", encoding);
+            res.removeHeader("Content-Length");
+            origSend(out);
+          } else {
+            origSend(buf);
+          }
+        })
+        .catch(() => {
+          if (!res.headersSent) origSend(body);
+        });
+      return res;
+    };
+    return next();
+  };
+}
+
+function createPrecompressedStatic(rootDir) {
+  return (req, res, next) => {
+    if (req.method !== "GET" && req.method !== "HEAD") return next();
+    const encoding = negotiateEncoding(req);
+    if (!encoding) return next();
+    let relPath;
+    try {
+      relPath = decodeURIComponent(req.path);
+    } catch {
+      return next();
+    }
+    if (!relPath || relPath === "/" || relPath === "/index.html" || relPath.includes("\0")) return next();
+    const ext = path.extname(relPath).toLowerCase();
+    const contentType = MIME_BY_EXT[ext];
+    if (!contentType) return next();
+    const resolved = path.resolve(rootDir, `.${relPath}`);
+    if (!resolved.startsWith(rootDir + path.sep)) return next();
+    const extSuffix = encoding === "br" ? "br" : "gz";
+    const compressedPath = `${resolved}.${extSuffix}`;
+    if (!fs.existsSync(compressedPath)) return next();
+    appendVary(res, "Accept-Encoding");
+    const relCompressed = `${relPath.replace(/^\/+/, "")}.${extSuffix}`;
+    return res.sendFile(relCompressed, {
+      root: rootDir,
+      headers: {
+        "Content-Type": contentType,
+        "Content-Encoding": encoding,
+        "Cache-Control": "public, max-age=3600",
+      },
+    });
+  };
+}
+
 export function createApp({
   db: providedDb = null,
   dbPath = process.env.PULSO_DB_PATH,
@@ -62,6 +166,7 @@ export function createApp({
   app.set("trust proxy", getTrustProxySetting());
 
   app.use(securityHeaders);
+  app.use(createResponseCompressionMiddleware());
 
   const extraOrigins = buildAllowedOrigins();
   app.use(
@@ -145,6 +250,7 @@ export function createApp({
 
   // Build estatico do frontend (/dist) + SPA fallback
   if (fs.existsSync(DIST_DIR)) {
+    app.use(createPrecompressedStatic(DIST_DIR));
     app.use(
       express.static(DIST_DIR, {
         maxAge: "1h",
@@ -165,11 +271,11 @@ export function createApp({
       const esc = (t) => String(t || "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
       app.get(/^\/(?!api\/).*/, (req, res) => {
         const m = req.path.match(/^\/(?:c\/([^/]+)\/?)?$/);
-        if (!m) return res.sendFile("index.html", { root: DIST_DIR });
+        if (!m) return res.type("html").send(lerHtml());
         const clinic = m[1]
           ? db.prepare("SELECT name, city, state, tagline, specialty, logo_url FROM clinics WHERE slug = ?").get(decodeURIComponent(m[1]))
           : db.prepare("SELECT name, city, state, tagline, specialty, logo_url FROM clinics ORDER BY is_demo DESC, created_at ASC LIMIT 1").get();
-        if (!clinic) return res.sendFile("index.html", { root: DIST_DIR });
+        if (!clinic) return res.type("html").send(lerHtml());
         const lugar = [clinic.city, clinic.state].filter(Boolean).join("/");
         const titulo = esc(lugar ? `${clinic.name} · ${lugar}` : clinic.name);
         const desc = esc(clinic.tagline || clinic.specialty || `Agende sua consulta na ${clinic.name}.`);
