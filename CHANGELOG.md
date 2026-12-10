@@ -21,7 +21,7 @@ Todas as mudanças relevantes deste fork odontológico ficam documentadas aqui.
   - Agrupamento IPv6 `/64` e teto por clínica nos limitadores públicos, login e falhas do webhook do WhatsApp.
   - Limite por IP(`/64`) em consultas inválidas (`404`/`401`) de tokens públicos e elevação da entropia de tokens/códigos públicos (`>= 96` bits).
   - Endurecimento do fallback SPA (404 para extensões/dotfiles e tratamento de `%` malformado) e `res.sendFile` com `root` explícito.
-  - Isolamento de cadastro em reservas públicas (`public_booking` + rejeição de triagem > 2.000 caracteres), aplicação integral de escopo profissional (`own`) nas rotas clínicas (prontuário, fila, exames em SQL, anexos, consentimentos, criação/edição de propostas, break-glass sem persistência pós-expiração e auditoria padrão) e normalização de caixa/barras/`HEAD` nos limitadores públicos.
+  - Isolamento de cadastro em reservas públicas (`public_booking` + rejeição de triagem > 2.000 caracteres), aplicação de escopo profissional (`own`) nas rotas clínicas (prontuário, fila, exames em SQL, anexos, criação/edição de propostas, break-glass sem persistência via evolução e auditoria em endpoints por paciente; consentimentos restritos à gestão) e normalização de caixa/barras/`HEAD` nos limitadores públicos.
   - Cabeçalhos `Content-Security-Policy: sandbox` e `X-Content-Type-Options: nosniff` em arquivos servidos, rejeição `400` para type confusion em JSON, cota de disco por clínica para mídias do WhatsApp e isolamento por `clinic_id` no histórico da IA.
   - Varredura de dependências (`npm audit`: 0 vulnerabilidades) e revisão cross-model independente.
 

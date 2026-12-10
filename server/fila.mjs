@@ -382,7 +382,9 @@ export function createFilaRouter(db, { requireAuth, activeClinic, examesDir, ai 
       const phone = normalizePhoneDigits(body.phone || "");
       if (name.length < 2) return res.status(400).json({ error: "Informe o nome do paciente.", code: "INVALID_NAME" });
       if (phone.length < 10) return res.status(400).json({ error: "Informe o telefone com DDD.", code: "INVALID_PHONE" });
-      const existing = db.prepare("SELECT id FROM patients WHERE clinic_id = ? AND phone = ? LIMIT 1").get(req.clinic.id, phone);
+      const existing = db
+        .prepare("SELECT id FROM patients WHERE clinic_id = ? AND phone = ? AND source != 'public_booking' AND archived_at IS NULL ORDER BY created_at ASC LIMIT 1")
+        .get(req.clinic.id, phone);
       if (existing) patientId = existing.id;
       else {
         patientId = makeId("pat");

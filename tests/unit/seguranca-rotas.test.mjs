@@ -232,6 +232,13 @@ test("Segurança/agendamento público: quem sabe o telefone não lê nem troca a
   });
   assert.equal(admBook.status, 201, JSON.stringify(admBook.json));
   assert.equal(admBook.json.appointment.patientId, pac.id, "agenda interna deve ignorar ficha public_booking ao buscar telefone");
+  const admFila = await httpJson("/api/admin/fila", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Cookie: adminCookie },
+    body: JSON.stringify({ name: "Demanda Espontânea", phone: pac.phone, professionalId: prof.id }),
+  });
+  assert.equal(admFila.status, 201, JSON.stringify(admFila.json));
+  assert.equal(admFila.json.item.patient.id, pac.id, "demanda na fila deve ignorar ficha public_booking ao buscar telefone");
   // Nem /confirm nem /triage vazam dados da ficha existente com o mesmo telefone.
   const cfm = await httpJson(`/api/public/confirm/${book.json.appointment.confirmToken}`);
   assert.equal(cfm.status, 200);
