@@ -16,3 +16,4 @@ Plano: `docs/PLANO.md`. Estado dos checks: `tests.json`.
 ## Diário
 
 - 2026-12-10 03:45 — clone de `mneves75/pulse` (= upstream `37129cc`); linha de base medida; Pulso original no ar em 127.0.0.1:4320 como fallback.
+- 2026-12-10 04:30 — referência de bytes/latência do original (`scripts/perf/measure.mjs`, Slow 4G, cache desligado, 14 páginas, mediana de 2): celular 18.538 KB / 324 req / 112,4 s somados; desktop 18.748 KB / 113,1 s; pior CLS 0,600 (Financeiro desktop), 0,173 (Atendimentos celular).
