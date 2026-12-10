@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
-import { isDemoEnabled, origemPublica } from "./security.mjs";
+import { createRateLimiter } from "./auth.mjs";
+import { getRateLimitIpKey, hasNonStringField, isDemoEnabled, isPlainObject, origemPublica } from "./security.mjs";
 import { tvChaveDe } from "./fila.mjs";
 import express from "express";
 import {
@@ -455,38 +456,92 @@ function linkAindaVale(row) {
 }
 
 /**
- * Limite das rotas públicas que gravam (agendar, confirmar, triagem, proposta): por IP,
- * 20 a cada 15 min (PULSO_PUBLIC_RATE_MAX). Sem isso dava para encher a agenda de horários
- * falsos e disparar webhook e mensagem em laço. O webhook do WhatsApp não entra aqui.
+ * Limite das rotas públicas que gravam (agendar, confirmar, triagem, proposta): por IP (/64)
+ * 20 a cada 15 min (PULSO_PUBLIC_RATE_MAX) e teto por clínica (PULSO_PUBLIC_CLINIC_RATE_MAX).
+ * O webhook do WhatsApp tem limite próprio de falhas.
  */
 const ROTAS_QUE_GRAVAM = [/^\/clinic\/[^/]+\/book\/?$/, /^\/(confirm|triage|proposal)\/[^/]+\/?$/];
+const ROTAS_TOKEN_GET = /^\/(?:confirm\/[^/]+|triage\/[^/]+|proposal\/[^/]+|appointment\/[^/]+\/ics|tv\/[^/]+|verify-document\/[^/]+)\/?$/;
 const JANELA_PUBLICA_MS = 15 * 60 * 1000;
-function criarLimitePublico() {
-  const porIp = new Map();
+
+function safeDecodeParam(raw) {
+  try {
+    return decodeURIComponent(String(raw || ""));
+  } catch {
+    return String(raw || "");
+  }
+}
+
+function resolveClinicIdForPublicWrite(db, reqPath) {
+  const book = reqPath.match(/^\/clinic\/([^/]+)\/book\/?$/);
+  if (book) return findClinicBySlugOrDefault(db, safeDecodeParam(book[1]))?.id || null;
+  const apt = reqPath.match(/^\/(confirm|triage)\/([^/]+)\/?$/);
+  if (apt) {
+    const col = apt[1] === "triage" ? "triage_token" : "confirm_token";
+    return db.prepare(`SELECT clinic_id FROM appointments WHERE ${col} = ? LIMIT 1`).get(safeDecodeParam(apt[2]))?.clinic_id || null;
+  }
+  const prop = reqPath.match(/^\/proposal\/([^/]+)\/?$/);
+  if (prop) return db.prepare("SELECT clinic_id FROM proposals WHERE token = ? LIMIT 1").get(safeDecodeParam(prop[1]))?.clinic_id || null;
+  return null;
+}
+
+function sendPublicRateLimit(res, retryAfterSec) {
+  res.set("Retry-After", String(Math.max(1, retryAfterSec)));
+  return res.status(429).json({ error: "Muitas tentativas seguidas. Espere alguns minutos e tente de novo.", code: "RATE_LIMITED" });
+}
+
+function criarLimitePublico(db) {
+  const ipLimiter = createRateLimiter({
+    windowMs: JANELA_PUBLICA_MS,
+    maxAttempts: () => Math.max(1, Number(process.env.PULSO_PUBLIC_RATE_MAX) || 20),
+  });
+  const clinicLimiter = createRateLimiter({
+    windowMs: JANELA_PUBLICA_MS,
+    maxAttempts: () => {
+      const perIp = Math.max(1, Number(process.env.PULSO_PUBLIC_RATE_MAX) || 20);
+      return Math.max(1, Number(process.env.PULSO_PUBLIC_CLINIC_RATE_MAX) || Math.max(100, perIp * 5));
+    },
+  });
   return (req, res, next) => {
     if (req.method !== "POST" || !ROTAS_QUE_GRAVAM.some((r) => r.test(req.path))) return next();
-    const max = Math.max(1, Number(process.env.PULSO_PUBLIC_RATE_MAX) || 20);
-    const agora = Date.now();
-    if (porIp.size > 5000) for (const [k, v] of porIp) if (agora - v.inicio >= JANELA_PUBLICA_MS) porIp.delete(k);
-    const chave = req.ip || "?";
-    let e = porIp.get(chave);
-    if (!e || agora - e.inicio >= JANELA_PUBLICA_MS) {
-      e = { inicio: agora, n: 0 };
-      porIp.set(chave, e);
+    const ipKey = getRateLimitIpKey(req);
+    const ipGate = ipLimiter.check(ipKey);
+    if (!ipGate.allowed) return sendPublicRateLimit(res, ipGate.retryAfterSec);
+    const clinicId = resolveClinicIdForPublicWrite(db, req.path);
+    if (clinicId) {
+      const clinicGate = clinicLimiter.check(clinicId);
+      if (!clinicGate.allowed) return sendPublicRateLimit(res, clinicGate.retryAfterSec);
+      clinicLimiter.hit(clinicId);
     }
-    e.n += 1;
-    if (e.n > max) {
-      const espera = Math.max(1, Math.ceil((e.inicio + JANELA_PUBLICA_MS - agora) / 1000));
-      res.set("Retry-After", String(espera));
-      return res.status(429).json({ error: "Muitas tentativas seguidas. Espere alguns minutos e tente de novo.", code: "RATE_LIMITED" });
-    }
+    ipLimiter.hit(ipKey);
+    return next();
+  };
+}
+
+/** Limite compartilhado por IP (/64) apenas sobre consultas públicas inválidas (404/401) de tokens/selos. */
+function criarLimiteFalhasToken() {
+  const failLimiter = createRateLimiter({
+    windowMs: JANELA_PUBLICA_MS,
+    maxAttempts: () => Math.max(1, Number(process.env.PULSO_PUBLIC_TOKEN_FAIL_MAX) || 30),
+  });
+  return (req, res, next) => {
+    if (req.method !== "GET" || !ROTAS_TOKEN_GET.test(req.path)) return next();
+    const ipKey = getRateLimitIpKey(req);
+    const gate = failLimiter.check(ipKey);
+    if (!gate.allowed) return sendPublicRateLimit(res, gate.retryAfterSec);
+    res.once("finish", () => {
+      if (res.statusCode === 404 || res.statusCode === 401) {
+        failLimiter.hit(ipKey);
+      }
+    });
     return next();
   };
 }
 
 export function createPublicRouter(db) {
   const router = express.Router();
-  router.use(criarLimitePublico());
+  router.use(criarLimitePublico(db));
+  router.use(criarLimiteFalhasToken());
 
   // Lista publica de clinicas (para switcher ou descoberta)
   // Só com demo ligada ou PULSO_PUBLIC_CLINIC_LIST=1: numa instalação com várias clínicas,
@@ -603,6 +658,18 @@ export function createPublicRouter(db) {
       }
 
       const body = req.body || {};
+      if (!isPlainObject(body) || (body.patient !== undefined && body.patient !== null && !isPlainObject(body.patient))) {
+        return res.status(400).json({ error: "Formato inválido nos dados do agendamento.", code: "INVALID_INPUT" });
+      }
+      if (
+        hasNonStringField(body, [
+          "patientName", "name", "patientPhone", "phone", "patientEmail", "email",
+          "cpf", "birthDate", "chiefComplaint", "complaint", "serviceId", "professionalId", "startsAt",
+        ]) ||
+        (isPlainObject(body.patient) && hasNonStringField(body.patient, ["name", "phone", "email", "cpf", "birthDate"]))
+      ) {
+        return res.status(400).json({ error: "Formato inválido nos dados do agendamento.", code: "INVALID_INPUT" });
+      }
       const patientInput = body.patient || {};
       const patientName = String(patientInput.name || body.patientName || body.name || "").trim();
       const patientPhoneRaw = String(patientInput.phone || body.patientPhone || body.phone || "").trim();
@@ -1029,6 +1096,9 @@ export function createPublicRouter(db) {
       });
     }
 
+    if (req.body !== undefined && (!isPlainObject(req.body) || hasNonStringField(req.body, ["action", "startsAt", "professionalId", "reason"]))) {
+      return res.status(400).json({ error: "Dados inválidos.", code: "INVALID_INPUT" });
+    }
     const action = String(req.body?.action || "confirm").trim().toLowerCase();
     const nowIso = new Date().toISOString();
 
@@ -1498,6 +1568,9 @@ export function createPublicRouter(db) {
         return res.status(404).json({ error: "Proposta nao encontrada.", code: "PROPOSAL_NOT_FOUND" });
       }
 
+      if (req.body !== undefined && (!isPlainObject(req.body) || hasNonStringField(req.body, ["action", "notes", "question"]))) {
+        return res.status(400).json({ error: "Dados inválidos.", code: "INVALID_INPUT" });
+      }
       const action = String(req.body?.action || "accept").trim().toLowerCase();
       const nowIso = new Date().toISOString();
 

@@ -1,9 +1,10 @@
+import path from "node:path";
 import express from "express";
-import { createActiveClinicMiddleware, createRequireAuth } from "./auth.mjs";
+import { createActiveClinicMiddleware, createRateLimiter, createRequireAuth } from "./auth.mjs";
 import { conversationScope } from "./atendimento.mjs";
 import { recordRecoveryAction } from "./routes-growth.mjs";
 import { generatePixPayload, makePixTxid } from "./pix.mjs";
-import { audit, origemDoPainel } from "./security.mjs";
+import { audit, getRateLimitIpKey, origemDoPainel } from "./security.mjs";
 
 function sendError(res, err, fallback = "Erro no WhatsApp.") {
   const status = Number(err?.status) || 500;
@@ -705,8 +706,10 @@ export function createWhatsAppAdminRouter(db, wa, ai, team) {
     }
     const inline = /\.(ogg|mp3|m4a|jpg|png|webp)$/.test(full);
     res.setHeader("Content-Disposition", inline ? "inline" : "attachment");
+    res.setHeader("Content-Security-Policy", "default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'; sandbox");
+    res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("Cache-Control", "private, no-store");
-    res.sendFile(full);
+    res.sendFile(path.basename(full), { root: path.dirname(full), dotfiles: "deny" });
   });
 
   return router;
@@ -715,10 +718,25 @@ export function createWhatsAppAdminRouter(db, wa, ai, team) {
 /** /api/public/whatsapp/:clinicId/webhook — entrada da API oficial e dos gateways. */
 export function createWhatsAppWebhookRouter(db, wa) {
   const router = express.Router();
+  const webhookFailLimiter = createRateLimiter({
+    maxAttempts: () => Math.max(1, Number(process.env.PULSO_WA_WEBHOOK_FAIL_MAX) || 20),
+  });
+
+  router.use("/:clinicId/webhook", (req, res, next) => {
+    const gate = webhookFailLimiter.check(getRateLimitIpKey(req));
+    if (!gate.allowed) {
+      res.set("Retry-After", String(gate.retryAfterSec));
+      return res.status(429).json({ error: "Muitas tentativas inválidas no webhook.", code: "RATE_LIMITED" });
+    }
+    return next();
+  });
 
   router.get("/:clinicId/webhook", (req, res) => {
     const challenge = wa.verifyMetaChallenge(req.params.clinicId, req.query || {});
-    if (challenge == null) return res.status(403).json({ error: "Verify token inválido." });
+    if (challenge == null) {
+      webhookFailLimiter.hit(getRateLimitIpKey(req));
+      return res.status(403).json({ error: "Verify token inválido." });
+    }
     return res.status(200).type("text/plain").send(challenge);
   });
 
@@ -726,6 +744,7 @@ export function createWhatsAppWebhookRouter(db, wa) {
     const clinicId = String(req.params.clinicId || "");
     const { ok } = wa.checkWebhookAuth(clinicId, req);
     if (!ok) {
+      webhookFailLimiter.hit(getRateLimitIpKey(req));
       return res.status(401).json({ error: "Webhook sem token válido. Use a URL mostrada em Conexões." });
     }
     try {

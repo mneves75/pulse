@@ -20,9 +20,12 @@ import {
   audit,
   checkSetupToken,
   getClientIp,
+  getRateLimitIpKey,
   getSessionPolicy,
   getSetupToken,
+  hasNonStringField,
   isDemoEnabled,
+  isPlainObject,
   isSetupTokenRequired,
   lembrarOrigem,
 } from "./security.mjs";
@@ -61,19 +64,22 @@ export function createRateLimiter({
     }
   }
 
+  const resolveMax = () => (typeof maxAttempts === "function" ? Math.max(1, Number(maxAttempts()) || 1) : maxAttempts);
+
   return {
     check(key) {
       const now = Date.now();
       cleanup(now);
+      const limit = resolveMax();
       const entry = buckets.get(key);
       if (!entry || now - entry.windowStart >= windowMs) {
-        return { allowed: true, remaining: maxAttempts, retryAfterSec: 0 };
+        return { allowed: true, remaining: limit, retryAfterSec: 0 };
       }
-      if (entry.count >= maxAttempts) {
+      if (entry.count >= limit) {
         const retryAfterSec = Math.max(1, Math.ceil((entry.windowStart + windowMs - now) / 1000));
         return { allowed: false, remaining: 0, retryAfterSec };
       }
-      return { allowed: true, remaining: maxAttempts - entry.count, retryAfterSec: 0 };
+      return { allowed: true, remaining: limit - entry.count, retryAfterSec: 0 };
     },
     hit(key) {
       const now = Date.now();
@@ -574,7 +580,7 @@ const apiKeyFailures = createRateLimiter({ windowMs: 10 * 60 * 1000, maxAttempts
 
 export function createRequireApiKey(db, requiredScope = "read") {
   return function requireApiKey(req, res, next) {
-    const ipKey = `apikey:${getClientIp(req)}`;
+    const ipKey = `apikey:${getRateLimitIpKey(req)}`;
     const limite = apiKeyFailures.check(ipKey);
     if (!limite.allowed) {
       res.setHeader("Retry-After", String(limite.retryAfterSec));
@@ -758,7 +764,7 @@ export function createAuthRouter(db, { rateLimiter = createRateLimiter() } = {})
   });
 
   router.post("/setup", (req, res) => {
-    const ip = getClientIp(req);
+    const ip = getRateLimitIpKey(req);
     const gate = ipLimiter.check(`setup:${ip}`);
     if (!gate.allowed) return tooMany(res, gate.retryAfterSec);
 
@@ -779,6 +785,9 @@ export function createAuthRouter(db, { rateLimiter = createRateLimiter() } = {})
       });
     }
 
+    if (!isPlainObject(req.body) || hasNonStringField(req.body, ["name", "email", "password", "setupToken"])) {
+      return res.status(400).json({ error: "Dados de cadastro inválidos.", code: "INVALID_INPUT" });
+    }
     const name = String(req.body?.name || "").trim().slice(0, 120);
     const email = String(req.body?.email || "").trim().toLowerCase().slice(0, 160);
     const password = String(req.body?.password || "");
@@ -817,7 +826,10 @@ export function createAuthRouter(db, { rateLimiter = createRateLimiter() } = {})
   });
 
   router.post("/login", async (req, res) => {
-    const ip = getClientIp(req);
+    const ip = getRateLimitIpKey(req);
+    if (!isPlainObject(req.body) || hasNonStringField(req.body, ["email", "password", "totpCode"])) {
+      return res.status(400).json({ error: "Dados de login inválidos.", code: "INVALID_INPUT" });
+    }
     const email = String(req.body?.email || "").trim().toLowerCase().slice(0, 160);
     const password = String(req.body?.password || "").slice(0, 256);
     const ipKey = `login-ip:${ip}`;
@@ -918,7 +930,7 @@ export function createAuthRouter(db, { rateLimiter = createRateLimiter() } = {})
       });
     }
 
-    const ip = getClientIp(req);
+    const ip = getRateLimitIpKey(req);
     const rateKey = `demo:${ip}`;
     const gate = rateLimiter.check(rateKey);
     if (!gate.allowed) return tooMany(res, gate.retryAfterSec);
@@ -958,6 +970,9 @@ export function createAuthRouter(db, { rateLimiter = createRateLimiter() } = {})
     const session = getSessionUser(db, req);
     if (!session) {
       return res.status(401).json({ error: "Faca login para continuar.", code: "UNAUTHORIZED" });
+    }
+    if (!isPlainObject(req.body) || hasNonStringField(req.body, ["currentPassword", "newPassword"])) {
+      return res.status(400).json({ error: "Dados inválidos.", code: "INVALID_INPUT" });
     }
     const current = String(req.body?.currentPassword || "").slice(0, 256);
     const next = String(req.body?.newPassword || "");
