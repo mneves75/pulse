@@ -1,19 +1,19 @@
 {
-  "updatedAt": "2026-12-10T16:09:30Z",
-  "revision": "af59dc4",
+  "version": "2.0.0",
+  "updatedAt": "2026-12-10T17:25:00Z",
   "checks": {
-    "unit": {
-      "command": "npm test",
-      "status": "pass",
-      "passed": 82,
-      "failed": 0,
-      "note": "node:test paralelo + segurança + estados + fast-check"
-    },
     "spec": {
       "command": "npm run spec",
       "status": "pass",
       "models": ["Agenda", "Pagamento", "Contratos"],
       "brokenExitCode": 12
+    },
+    "unit": {
+      "command": "npm test",
+      "status": "pass",
+      "passed": 81,
+      "failed": 0,
+      "note": "node:test paralelo + segurança + estados + concorrência + fast-check (após poda cccc e regressões)"
     },
     "typecheck": {
       "command": "npm run typecheck",
@@ -21,14 +21,29 @@
     },
     "build": {
       "command": "npm run build",
-      "status": "pass"
+      "status": "pass",
+      "precompressedAssets": 50
     },
     "e2e": {
       "command": "npm run test:e2e",
       "status": "pass",
       "passed": 31,
-      "failed": 0,
-      "seconds": 26.5
+      "failed": 0
+    },
+    "perf": {
+      "command": "node scripts/perf/measure.mjs --runs 3",
+      "mobileTotalKB": 2840,
+      "mobileSumSettledMs": 35455,
+      "mobileMaxCls": 0.0009,
+      "desktopTotalKB": 2867,
+      "desktopSumSettledMs": 35599,
+      "desktopMaxCls": 0.0003,
+      "errors": 0
+    },
+    "impeccable": {
+      "command": "impeccable detect",
+      "status": "pass",
+      "findings": 0
     }
   }
 }

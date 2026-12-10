@@ -80,8 +80,8 @@ A chave Pix da clínica é cadastrada pela gestão em **Estúdio do Site**. Sem 
 
 ## Tecnologias
 
-- **Interface:** React 19, TypeScript, Vite, three.js (arcada 3D) e lucide-react.
-- **Servidor:** Node.js, Express 5 e módulos ES.
+- **Interface:** React 19, TypeScript 7, Vite 8, `@ui-sdk/react`, `three.js` (arcada 3D sob demanda) e `lucide-react`.
+- **Servidor:** Node.js 26 LTS, Express 5 e módulos ES com compressão Brotli/gzip.
 - **Persistência:** SQLite local (`node:sqlite`), com as tabelas criadas e atualizadas pelo próprio servidor.
 - **Integrações:** Pix EMVCo com QR, WhatsApp, provedores de IA com chave própria, webhooks e API v1.
 
@@ -184,24 +184,28 @@ No Docker: `docker exec -it pulso node scripts/usuario.mjs --email voce@clinica.
 | Comando | Uso |
 | --- | --- |
 | `npm run dev` | Inicia a interface Vite para desenvolvimento. |
-| `npm run build` | Gera a interface de produção em `dist/`. |
+| `npm run build` | Gera a interface de produção em `dist/` e pré-comprime assets (`.br`/`.gz`). |
 | `npm run typecheck` | Verifica os tipos TypeScript sem emitir arquivos. |
 | `npm start` | Inicia o servidor Express e serve a aplicação. |
-| `npm test` | Roda a bateria de testes: Pix, agenda, fila, recepção e caixa, prontuário e odontograma, IA e segurança. |
+| `npm test` | Roda a suíte paralela (`node --test`): Pix, agenda, estados, segurança e propriedades. |
+| `npm run spec` | Verifica os modelos formais TLA+ (`Agenda`, `Pagamento`, `Contratos`) com `everystate`. |
+| `npm run test:e2e` | Executa os fluxos ponta a ponta no Chrome real (Playwright). |
 
 ## Estrutura do projeto
 
 ```text
-server/                         API, SQLite, regras de negócio e integrações
+server/                         API, SQLite, máquinas de estado (estados.mjs) e integrações
 server/fila.mjs                 Fila do dia, recepção, caixa, exames e tarefas
 server/pix.mjs                  Pix EMVCo (payload, CRC16 e QR)
 server/especialidades-odonto.mjs  Especialidades reconhecidas pelo CFO
 server/whatsapp.mjs             WhatsApp e conversas
 server/ai.mjs                   IA das conversas e do consultório
-src/                            Aplicação React e telas
+src/                            Aplicação React 19 e telas (tokens OKLCH em src/styles/)
 src/lib/cid10-odonto.mjs        CID-10 odontológico (fonte: DATASUS)
 public/anatomia/                Modelo 3D da arcada
-scripts/                        Testes e o utilitário de usuário
+spec/                           Modelos TLA+ (everystate)
+tests/                          Suíte unitária paralela (unit/) e E2E (e2e/)
+scripts/                        Pré-compressão, medidor de performance e utilitário de usuário
 data/                           Banco local, chaves e arquivos (nunca vai para o git)
 ```
 

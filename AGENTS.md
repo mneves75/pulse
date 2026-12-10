@@ -29,13 +29,15 @@ interface React 19 + Vite. Dados ficam em `data/` (fora do git).
 | `npm run demo` | Servidor com a clínica de demonstração em <http://127.0.0.1:4320/admin?demo> (senha sai no terminal) |
 | `npm start` | Servidor sem demonstração |
 | `npm run dev` | Vite em <http://127.0.0.1:5178> (rode o servidor junto) |
-| `npm run typecheck` | Tipos do front |
-| `npm test` | Suíte do servidor e das regras (porta 0 e banco temporário, pode rodar em paralelo) |
+| `npm run typecheck` | Tipos do front (TypeScript 7) |
+| `npm run build` | Build de produção (Vite 8) + pré-compressão `.br`/`.gz` |
+| `npm test` | Suíte paralela (`node --test` em `tests/unit/**/*.test.mjs`) |
+| `npm run spec` | Verifica os modelos TLA+ em `spec/` com `everystate` |
 | `npm run test:e2e` | Clique ponta a ponta no Chrome real (Playwright) |
 
 ## Onde mexer
 
-- `server/` regras, rotas e integrações (`routes-*.mjs` por área, `db.mjs` cria o schema).
-- `src/pages` telas, `src/components` peças, `src/styles` CSS (tokens em `tokens.css`).
-- `scripts/run-tests.mjs` suíte; `tests/` testes novos; `spec/` modelos TLA+.
-- Status vivo: `progress.md` (andamento) e `tests.json` (estado dos checks).
+- `server/` regras, rotas, `estados.mjs` (máquinas explícitas) e integrações (`routes-*.mjs` por área, `db.mjs` cria o schema).
+- `src/pages` telas, `src/components` peças, `src/styles` CSS consolidado em 6 arquivos (tokens OKLCH em `tokens.css`).
+- `tests/unit/` suíte `node:test`, `tests/e2e/` Playwright, `spec/` modelos TLA+.
+- Status vivo: `progress.md` (andamento), `tests.json` (estado dos checks) e `CHANGELOG.md`.
