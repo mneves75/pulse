@@ -303,6 +303,7 @@ export interface AdminContextResponse {
   services: ServiceItem[];
   stages: string[];
   primeiroAcesso?: PrimeiroAcesso;
+  riskCount?: number;
 }
 
 export interface PublicGalleryItem {

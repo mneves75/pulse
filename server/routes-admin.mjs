@@ -611,6 +611,67 @@ function findAppointmentConflict(
   return { conflict: null };
 }
 
+function countContextRiskActions(db, clinicId) {
+  const todayStr = getSaoPauloTodayDateStr();
+  const next7dDate = addDaysToDateStr(todayStr, 7);
+  const nowMs = Date.now();
+  const next48hMs = nowMs + 48 * 60 * 60 * 1000;
+  const threeDaysAgoIso = new Date(nowMs - 3 * 24 * 60 * 60 * 1000).toISOString();
+  const overdueCutoffIso = `${addDaysToDateStr(todayStr, -150)}T23:59:59`;
+
+  const appts = db
+    .prepare(`
+      SELECT id, status, deposit_cents, deposit_status, starts_at, patient_id
+      FROM appointments
+      WHERE clinic_id = ?
+        AND kind != 'block'
+        AND status NOT IN ('cancelled', 'no_show', 'completed')
+        AND substr(starts_at, 1, 10) >= ?
+        AND substr(starts_at, 1, 10) <= ?
+    `)
+    .all(clinicId, todayStr, next7dDate);
+
+  let count = 0;
+  for (const r of appts) {
+    if (!r.patient_id) continue;
+    const ms = new Date(r.starts_at).getTime();
+    const isRisk = r.status === "scheduled" || (Number(r.deposit_cents || 0) > 0 && r.deposit_status === "pending");
+    if (isRisk && !Number.isNaN(ms) && ms <= next48hMs) count += 1;
+    if (r.status === "waiting" && r.starts_at.slice(0, 10) === todayStr) count += 1;
+  }
+
+  const stalled =
+    db
+      .prepare(`
+        SELECT COUNT(*) AS n
+        FROM proposals pr
+        JOIN patients p ON p.id = pr.patient_id
+        WHERE pr.clinic_id = ?
+          AND (pr.status = 'viewed' OR (pr.status = 'sent' AND COALESCE(pr.sent_at, pr.created_at) <= ?))
+      `)
+      .get(clinicId, threeDaysAgoIso)?.n || 0;
+  count += Number(stalled);
+
+  if (count < 18) {
+    const overdue =
+      db
+        .prepare(`
+          SELECT COUNT(*) AS n
+          FROM patients p
+          WHERE p.clinic_id = ?
+            AND p.last_visit_at IS NOT NULL
+            AND p.last_visit_at <= ?
+            AND NOT EXISTS (
+              SELECT 1 FROM appointments a
+              WHERE a.patient_id = p.id AND a.starts_at >= ? AND a.status NOT IN ('cancelled', 'no_show')
+            )
+        `)
+        .get(clinicId, overdueCutoffIso, `${todayStr}T00:00:00`)?.n || 0;
+    count = Math.min(18, count + Number(overdue));
+  }
+  return count;
+}
+
 export function createAdminRouter(db) {
   const router = express.Router();
   const requireAuth = createRequireAuth(db);
@@ -646,6 +707,7 @@ export function createAdminRouter(db) {
       services,
       stages: PATIENT_STAGES,
       primeiroAcesso: statusPrimeiroAcesso(db, req),
+      riskCount: countContextRiskActions(db, clinic.id),
     });
   });
 
@@ -1826,9 +1888,11 @@ export function createAdminRouter(db) {
           db.prepare("UPDATE transactions SET status = 'paid', paid_at = ? WHERE id = ?").run(nowIso, pendingTx.id);
         }
       }
-      if (nextStatus === "cancelled" && ["pending", "reported"].includes(nextDepositStatus)) {
-        const cancelledDep = transition("deposit", nextDepositStatus, "cancel");
-        db.prepare("UPDATE appointments SET deposit_status = ? WHERE id = ?").run(cancelledDep, current.id);
+      if (nextStatus === "cancelled") {
+        if (["pending", "reported"].includes(nextDepositStatus)) {
+          const cancelledDep = transition("deposit", nextDepositStatus, "cancel");
+          db.prepare("UPDATE appointments SET deposit_status = ? WHERE id = ?").run(cancelledDep, current.id);
+        }
         db.prepare("UPDATE transactions SET status = 'cancelled' WHERE appointment_id = ? AND status = 'pending'").run(current.id);
       }
 
@@ -1996,9 +2060,11 @@ export function createAdminRouter(db) {
         WHERE id = ?
       `).run(status, confirmedAt, checkedInAt, calledAt, calledRoom, nowIso, current.id);
 
-      if (status === "cancelled" && ["pending", "reported"].includes(current.deposit_status)) {
-        const nextDeposit = transition("deposit", current.deposit_status, "cancel");
-        db.prepare("UPDATE appointments SET deposit_status = ? WHERE id = ?").run(nextDeposit, current.id);
+      if (status === "cancelled") {
+        if (["pending", "reported"].includes(current.deposit_status)) {
+          const nextDeposit = transition("deposit", current.deposit_status, "cancel");
+          db.prepare("UPDATE appointments SET deposit_status = ? WHERE id = ?").run(nextDeposit, current.id);
+        }
         db.prepare("UPDATE transactions SET status = 'cancelled' WHERE appointment_id = ? AND status = 'pending'").run(current.id);
       }
 

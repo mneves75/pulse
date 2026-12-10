@@ -23,7 +23,12 @@ test("paciente agenda pelo site: dados em branco são recusados e a reserva gera
   await page.getByRole("button", { name: "Ver horários livres" }).click();
   const dia = page.getByRole("tab", { name: /livres/ }).last();
   await dia.click();
-  await page.getByRole("button", { name: /^\d{2}:\d{2}$/ }).first().click();
+  const horarios = page.getByRole("button", { name: /^\d{2}:\d{2}$/ });
+  if (test.info().project.name === "mobile") {
+    await horarios.last().click();
+  } else {
+    await horarios.first().click();
+  }
   await page.getByRole("button", { name: /^Continuar/ }).click();
 
   const reservar = page.getByRole("button", { name: /^Reservar/ });

@@ -5,7 +5,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { createApp } from "../../server/index.mjs";
+import { createApp, negotiateEncoding } from "../../server/index.mjs";
 import { seedDatabase } from "../../server/seed.mjs";
 import { hashPassword } from "../../server/db.mjs";
 import { bootApp, OWNER, entrarComoDemo, desligarDemo, criarDona } from "./helpers/app.mjs";
@@ -243,4 +243,11 @@ test("Vetor 28: cota de disco por clínica para mídia recebida no WhatsApp e up
     if (prevMidiaQuota === undefined) delete process.env.PULSO_MIDIA_QUOTA_BYTES;
     else process.env.PULSO_MIDIA_QUOTA_BYTES = prevMidiaQuota;
   }
+});
+
+test("HTTP Accept-Encoding: respeita pesos q e exclusão q=0", () => {
+  assert.equal(negotiateEncoding({ headers: { "accept-encoding": "br;q=0, gzip" } }), "gzip");
+  assert.equal(negotiateEncoding({ headers: { "accept-encoding": "br;q=0, gzip;q=0" } }), null);
+  assert.equal(negotiateEncoding({ headers: { "accept-encoding": "gzip;q=1.0, br;q=0.5" } }), "gzip");
+  assert.equal(negotiateEncoding({ headers: { "accept-encoding": "gzip, deflate, br" } }), "br");
 });

@@ -2206,7 +2206,8 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
                   const isBlock = appt.kind === "block" || appt.status === "blocked";
                   const st = STATUS_META[appt.status] || STATUS_META.scheduled;
                   const isBusy = busyId === appt.id;
-                  const pixPending = appt.depositCents > 0 && appt.depositStatus === "pending";
+                  const isTerminalStatus = ["completed", "no_show", "cancelled", "blocked"].includes(appt.status);
+                  const pixPending = !isTerminalStatus && appt.depositCents > 0 && appt.depositStatus === "pending";
                   const pixPaid = appt.depositCents > 0 && appt.depositStatus === "paid";
 
                   return (
@@ -2382,7 +2383,7 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
                               </button>
                             )}
 
-                            {appt.status !== "completed" && appt.status !== "cancelled" && (
+                            {["scheduled", "confirmed", "waiting", "called", "in_progress"].includes(appt.status) && (
                               <button
                                 type="button"
                                 className="btn-secondary ag-btn-h44 ag-btn-ok-outline"
@@ -2406,21 +2407,19 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
                               </button>
                             )}
 
-                            {appt.status !== "no_show" &&
-                              appt.status !== "completed" &&
-                              appt.status !== "cancelled" && (
-                                <button
-                                  type="button"
-                                  className="btn-secondary ag-btn-h44 ag-btn-danger-outline"
-                                  disabled={isBusy}
-                                  onClick={() => void runTransition(appt, "no_show")}
-                                >
-                                  <UserX size={16} />
-                                  <span>Marcar Falta (No-Show)</span>
-                                </button>
-                              )}
+                            {["scheduled", "confirmed", "waiting", "called"].includes(appt.status) && (
+                              <button
+                                type="button"
+                                className="btn-secondary ag-btn-h44 ag-btn-danger-outline"
+                                disabled={isBusy}
+                                onClick={() => void runTransition(appt, "no_show")}
+                              >
+                                <UserX size={16} />
+                                <span>Marcar Falta (No-Show)</span>
+                              </button>
+                            )}
 
-                            {appt.status !== "cancelled" && appt.status !== "completed" && (
+                            {["scheduled", "confirmed", "waiting", "called"].includes(appt.status) && (
                               <button
                                 type="button"
                                 className="btn-ghost ag-btn-h44"

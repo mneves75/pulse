@@ -1001,7 +1001,11 @@ export function createPublicRouter(db) {
       }
 
       let pix = null;
-      if (row.deposit_cents > 0 && (row.pix_payload || row.clinic_pix_key)) {
+      if (
+        row.deposit_cents > 0 &&
+        !["cancelled", "no_show", "blocked"].includes(row.status) &&
+        (row.pix_payload || row.clinic_pix_key)
+      ) {
         const clinicStub = {
           name: row.clinic_name,
           city: row.clinic_city,

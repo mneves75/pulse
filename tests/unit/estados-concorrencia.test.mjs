@@ -278,3 +278,56 @@ test("Propostas e Contratos: aceite concorrente/expirado e ativacao concorrente 
   assert.equal(actRes.filter((r) => r.status === 200).length, 1);
   assert.equal(actRes.filter((r) => r.status === 409).length, 2);
 });
+
+test("Cancelamento e no_show: cancelar consulta com sinal pago cancela cobrancas pendentes e no_show oculta Pix no portal", async () => {
+  const H = { "Content-Type": "application/json", Cookie: adminCookie, "X-Clinic-Id": clinicA.id };
+  const slots = await httpJson(`/api/public/clinic/${clinicA.slug}/slots?serviceId=${svc.id}&professionalId=${prof.id}&days=21`);
+  const livre = slots.json.slots.filter((s) => s.available !== false).slice(-4);
+  assert.ok(livre.length >= 2);
+
+  // 1) Consulta com sinal já pago e cobrança complementar pendente -> cancelar via Agenda deve cancelar a transação pendente
+  const cr = await httpJson("/api/admin/appointments", {
+    method: "POST",
+    headers: H,
+    body: JSON.stringify({
+      patientId: pat.id,
+      professionalId: prof.id,
+      serviceId: svc.id,
+      startsAt: livre[0].startsAt,
+      depositCents: 10000,
+    }),
+  });
+  assert.equal(cr.status, 201);
+  const aptId = cr.json.appointment.id;
+  assert.equal((await httpJson(`/api/admin/appointments/${aptId}`, { method: "PATCH", headers: H, body: JSON.stringify({ depositStatus: "paid" }) })).status, 200);
+  const pixRest = await httpJson(`/api/admin/fila/${aptId}/pix`, {
+    method: "POST",
+    headers: H,
+    body: JSON.stringify({ amountCents: 20000 }),
+  });
+  assert.equal(pixRest.status, 201);
+  const cancelRes = await httpJson(`/api/admin/appointments/${aptId}/status`, { method: "POST", headers: H, body: JSON.stringify({ status: "cancelled" }) });
+  assert.equal(cancelRes.status, 200);
+  const txAfter = db.prepare("SELECT status FROM transactions WHERE id = ?").get(pixRest.json.transactionId);
+  assert.equal(txAfter?.status, "cancelled");
+
+  // 2) Consulta com falta (no_show) e sinal pendente -> GET /confirm/:token nao oferece Pix pagavel
+  const cr2 = await httpJson("/api/admin/appointments", {
+    method: "POST",
+    headers: H,
+    body: JSON.stringify({
+      patientId: pat.id,
+      professionalId: prof.id,
+      serviceId: svc.id,
+      startsAt: livre[1].startsAt,
+      depositCents: 10000,
+    }),
+  });
+  assert.equal(cr2.status, 201);
+  const apt2 = cr2.json.appointment;
+  db.prepare("UPDATE clinics SET pix_key = 'pix@clinica.test', pix_key_type = 'email' WHERE id = ?").run(clinicA.id);
+  assert.equal((await httpJson(`/api/admin/appointments/${apt2.id}/status`, { method: "POST", headers: H, body: JSON.stringify({ status: "no_show" }) })).status, 200);
+  const portal = await httpJson(`/api/public/confirm/${apt2.confirmToken}`);
+  assert.equal(portal.status, 200);
+  assert.equal(portal.json.pix, null);
+});

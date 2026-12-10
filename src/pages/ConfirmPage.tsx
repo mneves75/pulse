@@ -466,7 +466,11 @@ export const ConfirmPage: React.FC<ConfirmPageProps> = ({ token }) => {
   const firstName = String(patient.name || "Paciente").trim().split(/\s+/)[0];
   const st = statusMeta(appointment.status);
   const isCancelled = appointment.status === "cancelled";
-  const isFinalized = ["completed", "cancelled", "no_show"].includes(appointment.status);
+  const canSelfService = ["scheduled", "confirmed"].includes(appointment.status);
+  const canShowPixCard =
+    appointment.depositCents > 0 &&
+    !isCancelled &&
+    (appointment.status !== "no_show" || appointment.depositStatus === "paid");
   const isConfirmed = ["confirmed", "waiting", "called", "in_progress", "completed"].includes(
     appointment.status,
   );
@@ -640,7 +644,7 @@ export const ConfirmPage: React.FC<ConfirmPageProps> = ({ token }) => {
                 </div>
               </div>
 
-              {!isFinalized && (
+              {canSelfService && (
                 <>
                   <hr className="cl-pt-divider" />
                   <div className="cl-pt-actions">
@@ -697,7 +701,7 @@ export const ConfirmPage: React.FC<ConfirmPageProps> = ({ token }) => {
                 </div>
               )}
 
-              {reschedOpen && !isFinalized && (
+              {reschedOpen && canSelfService && (
                 <div className="cl-pt-resched" aria-label="Escolher novo horário">
                   <div
                     style={{
@@ -851,7 +855,7 @@ export const ConfirmPage: React.FC<ConfirmPageProps> = ({ token }) => {
                 </div>
               )}
 
-              {!isFinalized && (
+              {canSelfService && (
                 <div style={{ paddingTop: 4 }}>
                   {!cancelOpen ? (
                     <button
@@ -910,7 +914,7 @@ export const ConfirmPage: React.FC<ConfirmPageProps> = ({ token }) => {
           </div>
 
           <aside className="cl-pt-col cl-pt-sticky">
-            {appointment.depositCents > 0 && !isCancelled && (
+            {canShowPixCard && (
               <section className="cl-pt-sheet" aria-label="Sinal Pix de confirmação">
                 <div
                   style={{

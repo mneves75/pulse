@@ -52,11 +52,25 @@ const MIME_BY_EXT = {
   ".glb": "model/gltf-binary",
 };
 
-function negotiateEncoding(req) {
+export function negotiateEncoding(req) {
   const accept = String(req.headers["accept-encoding"] || "").toLowerCase();
-  if (/\bbr\b/.test(accept)) return "br";
-  if (/\bgzip\b/.test(accept)) return "gzip";
-  return null;
+  if (!accept) return null;
+  const prefs = { br: null, gzip: null };
+  for (const part of accept.split(",")) {
+    const [rawName, ...params] = part.trim().split(";").map((s) => s.trim());
+    if (rawName !== "br" && rawName !== "gzip") continue;
+    let q = 1;
+    for (const p of params) {
+      const m = p.match(/^q=(\d+(?:\.\d+)?)$/);
+      if (m) q = Number(m[1]);
+    }
+    if (Number.isFinite(q)) prefs[rawName] = Math.max(0, Math.min(1, q));
+  }
+  const candidates = ["br", "gzip"]
+    .map((enc, idx) => ({ enc, q: prefs[enc], order: idx }))
+    .filter((c) => c.q !== null && c.q > 0)
+    .sort((a, b) => (b.q !== a.q ? b.q - a.q : a.order - b.order));
+  return candidates[0]?.enc || null;
 }
 
 function appendVary(res, value) {

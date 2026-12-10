@@ -185,9 +185,14 @@ export const App: React.FC = () => {
         // Atendente nao ve o resumo (financeiro): o painel abre mesmo sem ele; outras telas nao precisam dele no boot.
         needOverview ? api.admin.getOverview().catch(() => null) : Promise.resolve(null),
       ]);
+      const isSameClinic = adminCtx?.clinic?.id && (!preferredClinicId || preferredClinicId === adminCtx.clinic.id);
       setStoredClinicId(ctx.clinic.id);
       setAdminCtx(ctx);
-      setOverview(ov);
+      if (ov) {
+        setOverview(ov);
+      } else if (!isSameClinic || ctx.clinic.id !== adminCtx?.clinic?.id) {
+        setOverview(null);
+      }
       applyPrimeiroAcesso(ctx.primeiroAcesso);
     } catch (err) {
       if (err instanceof ApiError && (err.status === 423 || err.code === "SESSION_LOCKED")) {
@@ -428,7 +433,7 @@ export const App: React.FC = () => {
   }
 
   const badges: AdminShellBadges = {
-    riskCount: overview?.immediateActions?.length || 0,
+    riskCount: overview?.immediateActions?.length ?? adminCtx?.riskCount ?? 0,
   };
 
   const refreshActive = () => {
