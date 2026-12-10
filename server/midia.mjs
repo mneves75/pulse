@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { createActiveClinicMiddleware, createRequireAuth, hasAccess } from "./auth.mjs";
 import { makeId, safeJsonParse } from "./db.mjs";
-import { audit } from "./security.mjs";
+import { audit, dirSizeBytes } from "./security.mjs";
 
 /*
  * Fotos públicas da clínica: logo, capa do site, galeria e foto dos profissionais,
@@ -57,7 +57,7 @@ export function createMidiaRouter(db, { midiaDir }) {
   router.use(createRequireAuth(db));
   router.use(createActiveClinicMiddleware(db));
 
-  const salvar = (req, res) => {
+  const salvar = (req, res, replacingUrl = "") => {
     const f = req.body?.file || {};
     const ext = TIPOS[f.mime];
     if (!ext) {
@@ -75,6 +75,18 @@ export function createMidiaRouter(db, { midiaDir }) {
     }
     const pasta = req.clinic.id.replace(/[^\w-]/g, "");
     const dir = path.join(midiaDir, pasta);
+    const quotaBytes = Math.max(1, Number(process.env.PULSO_MIDIA_QUOTA_BYTES) || 100 * 1024 * 1024);
+    let replacingSize = 0;
+    if (replacingUrl && String(replacingUrl).startsWith(`/midia/${pasta}/`)) {
+      const oldFp = path.resolve(midiaDir, String(replacingUrl).replace(/^\/midia\//, ""));
+      if (oldFp.startsWith(path.resolve(midiaDir) + path.sep) && fs.existsSync(oldFp)) {
+        replacingSize = fs.statSync(oldFp).size;
+      }
+    }
+    if (dirSizeBytes(dir) - replacingSize + buf.length > quotaBytes) {
+      res.status(413).json({ error: "Cota de armazenamento de mídia da clínica excedida.", code: "QUOTA_EXCEEDED" });
+      return null;
+    }
     fs.mkdirSync(dir, { recursive: true });
     const nome = `${makeId("img")}${ext}`;
     fs.writeFileSync(path.join(dir, nome), buf);
@@ -122,7 +134,8 @@ export function createMidiaRouter(db, { midiaDir }) {
     if (alvo === "galeria" && safeJsonParse(clinic.gallery_json, []).length >= MAX_GALERIA) {
       return res.status(400).json({ error: `A galeria tem no máximo ${MAX_GALERIA} fotos. Tire uma antes.`, code: "GALLERY_FULL" });
     }
-    const url = salvar(req, res);
+    const replacingUrl = alvo === "logo" ? clinic.logo_url : alvo === "capa" ? clinic.hero_image : prof?.avatar_url || "";
+    const url = salvar(req, res, replacingUrl);
     if (!url) return undefined;
     const agora = new Date().toISOString();
     if (alvo === "logo") {
@@ -164,9 +177,9 @@ export function createMidiaRouter(db, { midiaDir }) {
 
   // Minha foto: cada pessoa troca a própria. Quem atende troca também a foto pública do site.
   router.post("/minha-foto", (req, res) => {
-    const url = salvar(req, res);
-    if (!url) return undefined;
     const u = db.prepare("SELECT avatar_url FROM users WHERE id = ?").get(req.user.id);
+    const url = salvar(req, res, u?.avatar_url || "");
+    if (!url) return undefined;
     apagarAntiga(req, u?.avatar_url);
     db.prepare("UPDATE users SET avatar_url = ? WHERE id = ?").run(url, req.user.id);
     if (req.professionalId) {

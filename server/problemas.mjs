@@ -6,6 +6,7 @@
 import express from "express";
 import { makeId } from "./db.mjs";
 import { audit } from "./security.mjs";
+import { transition } from "./estados.mjs";
 
 export function ensureProblemSchema(db) {
   db.exec(`
@@ -65,7 +66,9 @@ export function touchProblemFromNote(db, { clinicId, patientId, cidCode, cidLabe
     return;
   }
   if (row.status === "resolvido") {
-    db.prepare("UPDATE patient_problems SET status = 'pendente', resolved_at = NULL, history_json = ?, updated_at = ? WHERE id = ?").run(
+    const nextStatus = transition("problem", row.status, "reopen");
+    db.prepare("UPDATE patient_problems SET status = ?, resolved_at = NULL, history_json = ?, updated_at = ? WHERE id = ?").run(
+      nextStatus,
       push(db, row, { at, by, action: "reaberto", note: "Voltou em nova evolução" }),
       at,
       row.id,
@@ -140,8 +143,11 @@ export function createProblemasRouter(db) {
     let action = "nota";
     let next = row.status;
     if (status && status !== row.status) {
+      const event = status === "resolvido" ? "resolve" : "reopen";
+      next = transition("problem", row.status, event);
       action = status === "resolvido" ? "resolvido" : "reaberto";
-      next = status;
+    } else {
+      next = transition("problem", row.status, "note");
     }
     db.prepare("UPDATE patient_problems SET status = ?, resolved_at = ?, history_json = ?, updated_at = ? WHERE id = ?").run(
       next,

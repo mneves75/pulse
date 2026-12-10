@@ -15,6 +15,7 @@
     "start": "node server/index.mjs",
     "demo": "node server/index.mjs --demo",
     "test": "node --test \"tests/unit/**/*.test.mjs\"",
+    "spec": "everystate spec/Agenda.tla && everystate spec/Pagamento.tla && everystate spec/Contratos.tla",
     "test:e2e": "playwright test"
   },
   "dependencies": {
@@ -40,6 +41,8 @@
     "@types/react-dom": "19.3.0",
     "@types/three": "0.187.0",
     "@vitejs/plugin-react": "6.3.1",
+    "everystate": "0.4.6",
+    "fast-check": "4.11.0",
     "typescript": "7.0.2",
     "vite": "8.4.1"
   }
