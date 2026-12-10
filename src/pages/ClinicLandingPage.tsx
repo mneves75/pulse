@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useState } from "react";
 import {
   ArrowRight,
   CalendarCheck,
@@ -26,7 +26,10 @@ import {
   type PublicSlot,
 } from "../lib/api";
 import { navigate } from "../lib/router";
-import { BookingDrawer } from "../components/BookingDrawer";
+
+const BookingDrawer = lazy(() =>
+  import("../components/BookingDrawer").then((m) => ({ default: m.BookingDrawer })),
+);
 
 export type ClinicalPalette = "azul" | "verde" | "grafite";
 
@@ -1055,17 +1058,19 @@ export const ClinicLandingPage: React.FC<ClinicLandingPageProps> = ({
       )}
 
       {/* WIDGET DE AGENDAMENTO DIRETO EM 4 PASSOS + PIX ANTI-FALTA + ICS */}
-      {!onOpenBooking && (
-        <BookingDrawer
-          open={bookingOpen}
-          clinic={clinic}
-          services={services}
-          professionals={professionals}
-          initialServiceId={bookingServiceId}
-          initialProfessionalId={bookingProfessionalId}
-          onClose={() => setBookingOpen(false)}
-          onBooked={handleBookedRefresh}
-        />
+      {!onOpenBooking && bookingOpen && (
+        <Suspense fallback={null}>
+          <BookingDrawer
+            open={bookingOpen}
+            clinic={clinic}
+            services={services}
+            professionals={professionals}
+            initialServiceId={bookingServiceId}
+            initialProfessionalId={bookingProfessionalId}
+            onClose={() => setBookingOpen(false)}
+            onBooked={handleBookedRefresh}
+          />
+        </Suspense>
       )}
     </div>
   );

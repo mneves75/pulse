@@ -1257,7 +1257,18 @@ export function createGrowthAdminRouter(db) {
 
   router.get("/finance/summary", (req, res) => {
     const data = buildFinanceSummary(db, req.clinic, req.query || {});
-    return res.json(data);
+    const c = req.clinic;
+    return res.json({
+      ...data,
+      pixConfig: {
+        pixKey: c.pix_key || "",
+        pixKeyType: c.pix_key_type || "aleatoria",
+        pixMerchantName: c.pix_merchant_name || c.name || "",
+        pixMerchantCity: c.pix_merchant_city || c.city || "",
+        depositRequired: c.deposit_required !== 0,
+        payAtClinic: c.pay_at_clinic !== 0,
+      },
+    });
   });
 
   /** Painel do Financeiro: 12 meses, mês até hoje × mesmo período do mês passado, a receber, últimos recebimentos. */

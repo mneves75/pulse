@@ -15,14 +15,51 @@ const TIPOS: Array<[string, string]> = [
  * Pix da clínica: onde fica a chave e como o Pix funciona de verdade.
  * A chave é a da conta da clínica; o Pulso só monta o código no padrão do Banco Central.
  */
-export const PixDaClinica: React.FC<{ onSalvo?: () => void }> = ({ onSalvo }) => {
-  const [f, setF] = useState<{ pixKey: string; pixKeyType: string; pixMerchantName: string; pixMerchantCity: string } | null>(null);
+export interface PixClinicaConfig {
+  pixKey: string;
+  pixKeyType: string;
+  pixMerchantName: string;
+  pixMerchantCity: string;
+  depositRequired: boolean;
+  payAtClinic: boolean;
+}
+
+export const PixDaClinica: React.FC<{ onSalvo?: () => void; initialConfig?: PixClinicaConfig | null }> = ({
+  onSalvo,
+  initialConfig,
+}) => {
+  const [f, setF] = useState<{ pixKey: string; pixKeyType: string; pixMerchantName: string; pixMerchantCity: string } | null>(
+    () =>
+      initialConfig
+        ? {
+            pixKey: initialConfig.pixKey,
+            pixKeyType: initialConfig.pixKeyType,
+            pixMerchantName: initialConfig.pixMerchantName,
+            pixMerchantCity: initialConfig.pixMerchantCity,
+          }
+        : null,
+  );
   const [abrir, setAbrir] = useState(false);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; t: string } | null>(null);
-  const [regras, setRegras] = useState<{ sinal: boolean; naClinica: boolean }>({ sinal: true, naClinica: true });
+  const [regras, setRegras] = useState<{ sinal: boolean; naClinica: boolean }>(() => ({
+    sinal: initialConfig ? initialConfig.depositRequired : true,
+    naClinica: initialConfig ? initialConfig.payAtClinic : true,
+  }));
 
   useEffect(() => {
+    if (initialConfig !== undefined) {
+      if (initialConfig) {
+        setRegras({ sinal: initialConfig.depositRequired, naClinica: initialConfig.payAtClinic });
+        setF({
+          pixKey: initialConfig.pixKey,
+          pixKeyType: initialConfig.pixKeyType,
+          pixMerchantName: initialConfig.pixMerchantName,
+          pixMerchantCity: initialConfig.pixMerchantCity,
+        });
+      }
+      return;
+    }
     api.growth
       .getStudio()
       .then((r) => {
@@ -36,7 +73,7 @@ export const PixDaClinica: React.FC<{ onSalvo?: () => void }> = ({ onSalvo }) =>
         });
       })
       .catch(() => setF({ pixKey: "", pixKeyType: "aleatoria", pixMerchantName: "", pixMerchantCity: "" }));
-  }, []);
+  }, [initialConfig]);
 
   if (!f) return null;
   const tem = f.pixKey.trim().length > 0;

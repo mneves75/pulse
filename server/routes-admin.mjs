@@ -16,6 +16,7 @@ import {
   toSaoPauloIso,
 } from "./routes-public.mjs";
 import { dispatchWebhookEvent } from "./webhooks.mjs";
+import { statusPrimeiroAcesso } from "./primeiro-acesso.mjs";
 import {
   appointmentStatusToEvent,
   proposalStatusToEvent,
@@ -644,6 +645,7 @@ export function createAdminRouter(db) {
       professionals,
       services,
       stages: PATIENT_STAGES,
+      primeiroAcesso: statusPrimeiroAcesso(db, req),
     });
   });
 
