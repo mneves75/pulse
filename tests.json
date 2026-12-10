@@ -1,0 +1,10 @@
+{
+  "updatedAt": "2026-12-10T06:50:00Z",
+  "revision": "37129cc",
+  "checks": {
+    "unit": { "command": "npm test", "status": "fail", "passed": 57, "failed": 8, "seconds": 117, "note": "7 exigem base DATASUS indexada; 1 demo por função (404)" },
+    "typecheck": { "command": "npm run typecheck", "status": "pass", "seconds": 56 },
+    "build": { "command": "npm run build", "status": "pass", "seconds": 23 },
+    "e2e": { "command": "npm run test:e2e", "status": "missing" }
+  }
+}
