@@ -11,7 +11,7 @@ import {
   type PatientListItem,
 } from "../lib/api";
 import { navigate } from "../lib/router";
-import { formatPhoneBr } from "./AdminConversas";
+import { formatPhoneBr } from "../lib/phone";
 
 const PatientDrawer360 = lazy(() =>
   import("../components/PatientDrawer360").then((m) => ({ default: m.PatientDrawer360 })),

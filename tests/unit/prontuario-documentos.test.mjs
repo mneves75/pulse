@@ -34,7 +34,7 @@ test("Fase 3 ICP-Brasil/Selo: gera selo SHA-256 de documento A4 e verifica publi
     body: JSON.stringify({ kind: "receita" }),
   });
   assert.equal(seal.status, 201, JSON.stringify(seal.json));
-  assert.match(seal.json.document.verifyCode, /^PLS-[A-F0-9]{4}-[A-F0-9]{4}$/);
+  assert.match(seal.json.document.verifyCode, /^PLS-[A-Z2-9]{5}-[A-Z2-9]{5}-[A-Z2-9]{5}-[A-Z2-9]{5}$/);
   assert.equal(seal.json.document.sha256.length, 64);
   assert.equal(seal.json.document.icpStatus, "pendente_icp_brasil");
 

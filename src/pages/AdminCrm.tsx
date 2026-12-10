@@ -17,6 +17,7 @@ import {
   formatDateBr,
   type AdminContextResponse,
 } from "../lib/api";
+
 const PatientDrawer360 = lazy(() =>
   import("../components/PatientDrawer360").then((m) => ({ default: m.PatientDrawer360 })),
 );

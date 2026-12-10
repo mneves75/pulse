@@ -12,9 +12,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { hasAccess, hasClinicalAccess, parseAccesses, ACCESSES } from "./auth.mjs";
 import { hashPassword, makeId, normalizePhoneDigits, safeJsonParse } from "./db.mjs";
-import { audit } from "./security.mjs";
+import { audit, hasNonStringField, isPlainObject } from "./security.mjs";
 import { generatePixQr, makePixTxid } from "./pix.mjs";
 import { addDaysToDateStr, getSaoPauloTodayDateStr, toSaoPauloIso } from "./routes-public.mjs";
+import { transition, withImmediateTx } from "./estados.mjs";
 
 const EXAM_STATUSES = ["pedido", "chegou", "avaliado", "entregue"];
 const TASK_KINDS = new Set(["agendar_retorno", "cobrar", "encaminhamento", "exame_entregar", "exame_retorno"]);
@@ -41,7 +42,7 @@ function sendPatientFile(res, fp, mime, name) {
   res.setHeader("Content-Security-Policy", "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox");
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("Cache-Control", "private, no-store");
-  return res.sendFile(fp);
+  return res.sendFile(path.basename(fp), { root: path.dirname(fp), dotfiles: "deny" });
 }
 
 /** Campos que so a equipe clinica (e a gestao) enxerga. */
@@ -396,11 +397,25 @@ export function createFilaRouter(db, { requireAuth, activeClinic, examesDir, ai 
 
   router.post("/fila/:id/nao-aguardou", (req, res) => {
     if (!hasAccess(req, "recepcao")) return deny(res);
-    const a = getAppt(req);
-    if (!a) return res.status(404).json({ error: "Atendimento não encontrado.", code: "NOT_FOUND" });
-    if (!["waiting", "called"].includes(a.status)) return res.status(409).json({ error: "Só quem está aguardando pode sair da fila.", code: "INVALID_STATE" });
-    db.prepare("UPDATE appointments SET status = 'no_show', desfecho_json = ?, updated_at = ? WHERE id = ?").run(JSON.stringify({ tipo: "nao_aguardou", por: who(req) }), nowIso(), a.id);
-    return res.json({ item: formatFila(filaRow(a.id), req) });
+    const ts = nowIso();
+    const resTx = withImmediateTx(db, () => {
+      const a = getAppt(req);
+      if (!a) return { notFound: true };
+      if (!["waiting", "called"].includes(a.status)) {
+        return { invalidWait: true };
+      }
+      const nextStatus = transition("appointment", a.status, "no_show");
+      db.prepare("UPDATE appointments SET status = ?, desfecho_json = ?, updated_at = ? WHERE id = ?").run(
+        nextStatus,
+        JSON.stringify({ tipo: "nao_aguardou", por: who(req) }),
+        ts,
+        a.id,
+      );
+      return { id: a.id };
+    });
+    if (resTx.notFound) return res.status(404).json({ error: "Atendimento não encontrado.", code: "NOT_FOUND" });
+    if (resTx.invalidWait) return res.status(409).json({ error: "Só quem está aguardando pode sair da fila.", code: "INVALID_STATE" });
+    return res.json({ item: formatFila(filaRow(resTx.id), req) });
   });
 
   // ------------------------------------------------------------------ IA do dentista (id interno "medico")
@@ -450,34 +465,56 @@ export function createFilaRouter(db, { requireAuth, activeClinic, examesDir, ai 
 
   router.post("/fila/:id/chamar", (req, res) => {
     if (!hasAccess(req, "enfermagem", "profissional")) return deny(res);
-    const a = getAppt(req);
-    if (!a) return res.status(404).json({ error: "Atendimento não encontrado.", code: "NOT_FOUND" });
-    if (!["waiting", "called", "confirmed", "scheduled"].includes(a.status)) {
-      return res.status(409).json({ error: "Este paciente não está aguardando.", code: "INVALID_STATE" });
-    }
-    const prof = db.prepare("SELECT room_name FROM professionals WHERE id = ?").get(a.professional_id);
-    const room = cleanText(req.body?.room || prof?.room_name || "Consultório", 80);
     const ts = nowIso();
-    db.prepare("UPDATE appointments SET status = 'called', called_at = ?, called_room = ?, checked_in_at = COALESCE(checked_in_at, ?), updated_at = ? WHERE id = ?").run(ts, room, ts, ts, a.id);
-    return res.json({ item: formatFila(filaRow(a.id), req) });
+    const resTx = withImmediateTx(db, () => {
+      const a = getAppt(req);
+      if (!a) return { notFound: true };
+      const nextStatus = transition("appointment", a.status, "call", {
+        message: "Este paciente não está aguardando.",
+        code: "INVALID_STATE",
+      });
+      const prof = db.prepare("SELECT room_name FROM professionals WHERE id = ?").get(a.professional_id);
+      const room = cleanText(req.body?.room || prof?.room_name || "Consultório", 80);
+      db.prepare("UPDATE appointments SET status = ?, called_at = ?, called_room = ?, checked_in_at = COALESCE(checked_in_at, ?), updated_at = ? WHERE id = ?").run(
+        nextStatus,
+        ts,
+        room,
+        ts,
+        ts,
+        a.id,
+      );
+      return { id: a.id };
+    });
+    if (resTx.notFound) return res.status(404).json({ error: "Atendimento não encontrado.", code: "NOT_FOUND" });
+    return res.json({ item: formatFila(filaRow(resTx.id), req) });
   });
 
   router.post("/fila/:id/iniciar", (req, res) => {
     if (!hasAccess(req, "enfermagem", "profissional")) return deny(res);
-    const a = getAppt(req);
-    if (!a) return res.status(404).json({ error: "Atendimento não encontrado.", code: "NOT_FOUND" });
-    if (["completed", "no_show", "cancelled"].includes(a.status)) return res.status(409).json({ error: "Este atendimento já foi encerrado.", code: "INVALID_STATE" });
     const ts = nowIso();
-    db.prepare("UPDATE appointments SET status = 'in_progress', started_at = COALESCE(started_at, ?), checked_in_at = COALESCE(checked_in_at, ?), updated_at = ? WHERE id = ?").run(ts, ts, ts, a.id);
-    return res.json({ item: formatFila(filaRow(a.id), req) });
+    const resTx = withImmediateTx(db, () => {
+      const a = getAppt(req);
+      if (!a) return { notFound: true };
+      const nextStatus = transition("appointment", a.status, "start", {
+        message: "Este atendimento já foi encerrado ou já está em andamento.",
+        code: "INVALID_STATE",
+      });
+      db.prepare("UPDATE appointments SET status = ?, started_at = COALESCE(started_at, ?), checked_in_at = COALESCE(checked_in_at, ?), updated_at = ? WHERE id = ?").run(
+        nextStatus,
+        ts,
+        ts,
+        ts,
+        a.id,
+      );
+      return { id: a.id };
+    });
+    if (resTx.notFound) return res.status(404).json({ error: "Atendimento não encontrado.", code: "NOT_FOUND" });
+    return res.json({ item: formatFila(filaRow(resTx.id), req) });
   });
 
   /** Desfecho: o profissional encerra e a recepcao recebe as tarefas. */
   router.post("/fila/:id/finalizar", (req, res) => {
     if (!hasAccess(req, "profissional", "enfermagem")) return deny(res);
-    const a = getAppt(req);
-    if (!a) return res.status(404).json({ error: "Atendimento não encontrado.", code: "NOT_FOUND" });
-    if (["completed", "no_show", "cancelled"].includes(a.status)) return res.status(409).json({ error: "Este atendimento já foi encerrado.", code: "INVALID_STATE" });
     const body = req.body || {};
     const tipo = ["liberar", "retorno", "encaminhar"].includes(body.tipo) ? body.tipo : "liberar";
     const retornoDias = tipo === "retorno" ? Math.max(1, Math.min(365, Math.round(Number(body.retornoDias) || 30))) : null;
@@ -486,27 +523,45 @@ export function createFilaRouter(db, { requireAuth, activeClinic, examesDir, ai 
     const recado = cleanText(body.recado, 400);
     const ts = nowIso();
     const desfecho = { tipo, retornoDias, encaminhamento, recado, por: who(req), em: ts };
-    db.prepare("UPDATE appointments SET status = 'completed', finished_at = ?, started_at = COALESCE(started_at, ?), desfecho_json = ?, updated_at = ? WHERE id = ?").run(ts, ts, JSON.stringify(desfecho), ts, a.id);
-    if (a.patient_id) db.prepare("UPDATE patients SET last_visit_at = ?, updated_at = ? WHERE id = ?").run(ts, ts, a.patient_id);
 
-    const base = { patientId: a.patient_id, appointmentId: a.id, by: who(req) };
-    const today = getSaoPauloTodayDateStr();
-    if (tipo === "retorno") {
-      addTask(req.clinic.id, { ...base, kind: "agendar_retorno", title: `Agendar retorno em ${retornoDias} dias`, detail: recado, dueDate: addDaysToDateStr(today, retornoDias) });
-    }
-    if (tipo === "encaminhar") {
-      addTask(req.clinic.id, { ...base, kind: "encaminhamento", title: `Encaminhamento: ${encaminhamento}`, detail: recado, dueDate: today });
-    }
-    const paid = db.prepare("SELECT COALESCE(SUM(amount_cents), 0) AS v FROM transactions WHERE appointment_id = ? AND type = 'income' AND status = 'paid'").get(a.id).v;
-    const depositPaid = a.deposit_status === "paid" ? a.deposit_cents : 0;
-    const due = Math.max(0, (a.price_cents || 0) - paid - depositPaid);
-    if (due > 0 && body.cobrar !== false) {
-      addTask(req.clinic.id, { ...base, kind: "cobrar", title: "Receber pela consulta", detail: tipo === "liberar" ? recado : "", dueDate: today, amountCents: due });
-    }
-    if (tipo === "liberar" && recado && due === 0) {
-      addTask(req.clinic.id, { ...base, kind: "encaminhamento", title: "Recado do profissional", detail: recado, dueDate: today });
-    }
-    return res.json({ item: formatFila(filaRow(a.id), req) });
+    const resTx = withImmediateTx(db, () => {
+      const a = getAppt(req);
+      if (!a) return { notFound: true };
+      const nextStatus = transition("appointment", a.status, "complete", {
+        message: "Este atendimento já foi encerrado.",
+        code: "INVALID_STATE",
+      });
+      db.prepare("UPDATE appointments SET status = ?, finished_at = ?, started_at = COALESCE(started_at, ?), desfecho_json = ?, updated_at = ? WHERE id = ?").run(
+        nextStatus,
+        ts,
+        ts,
+        JSON.stringify(desfecho),
+        ts,
+        a.id,
+      );
+      if (a.patient_id) db.prepare("UPDATE patients SET last_visit_at = ?, updated_at = ? WHERE id = ?").run(ts, ts, a.patient_id);
+
+      const base = { patientId: a.patient_id, appointmentId: a.id, by: who(req) };
+      const today = getSaoPauloTodayDateStr();
+      if (tipo === "retorno") {
+        addTask(req.clinic.id, { ...base, kind: "agendar_retorno", title: `Agendar retorno em ${retornoDias} dias`, detail: recado, dueDate: addDaysToDateStr(today, retornoDias) });
+      }
+      if (tipo === "encaminhar") {
+        addTask(req.clinic.id, { ...base, kind: "encaminhamento", title: `Encaminhamento: ${encaminhamento}`, detail: recado, dueDate: today });
+      }
+      const paid = db.prepare("SELECT COALESCE(SUM(amount_cents), 0) AS v FROM transactions WHERE appointment_id = ? AND type = 'income' AND status = 'paid'").get(a.id).v;
+      const depositPaid = a.deposit_status === "paid" ? a.deposit_cents : 0;
+      const due = Math.max(0, (a.price_cents || 0) - paid - depositPaid);
+      if (due > 0 && body.cobrar !== false) {
+        addTask(req.clinic.id, { ...base, kind: "cobrar", title: "Receber pela consulta", detail: tipo === "liberar" ? recado : "", dueDate: today, amountCents: due });
+      }
+      if (tipo === "liberar" && recado && due === 0) {
+        addTask(req.clinic.id, { ...base, kind: "encaminhamento", title: "Recado do profissional", detail: recado, dueDate: today });
+      }
+      return { id: a.id };
+    });
+    if (resTx.notFound) return res.status(404).json({ error: "Atendimento não encontrado.", code: "NOT_FOUND" });
+    return res.json({ item: formatFila(filaRow(resTx.id), req) });
   });
 
   const METODOS = ["pix", "dinheiro", "cartao_credito", "cartao_debito"];
@@ -515,39 +570,63 @@ export function createFilaRouter(db, { requireAuth, activeClinic, examesDir, ai 
    * Recepcao gera o Pix da consulta na hora (QR + copia e cola com a chave da clinica).
    * Fica pendente ate a recepcao confirmar que caiu; gerar de novo com o mesmo valor reaproveita o mesmo.
    */
-  router.post("/fila/:id/pix", async (req, res) => {
-    if (!hasAccess(req, "recepcao")) return deny(res);
-    const a = getAppt(req);
-    if (!a) return res.status(404).json({ error: "Atendimento não encontrado.", code: "NOT_FOUND" });
-    const amount = Math.round(Number(req.body?.amountCents));
-    if (!Number.isFinite(amount) || amount < 100 || amount > 10_000_000) return res.status(400).json({ error: "Valor inválido (mínimo R$ 1,00).", code: "INVALID_AMOUNT" });
-    const clinic = db.prepare("SELECT * FROM clinics WHERE id = ?").get(req.clinic.id);
-    if (!String(clinic?.pix_key || "").trim()) {
-      return res.status(400).json({ error: "A clínica ainda não tem chave Pix. Peça para a gestão cadastrar no Estúdio do Site.", code: "PIX_KEY_MISSING" });
+  router.post("/fila/:id/pix", async (req, res, next) => {
+    try {
+      if (!hasAccess(req, "recepcao")) return deny(res);
+      const a = getAppt(req);
+      if (!a) return res.status(404).json({ error: "Atendimento não encontrado.", code: "NOT_FOUND" });
+      if (["cancelled", "no_show", "blocked"].includes(a.status)) {
+        transition("appointment", a.status, "confirm", {
+          message: "Não é possível gerar cobrança Pix para atendimento cancelado ou com falta.",
+        });
+      }
+      const amount = Math.round(Number(req.body?.amountCents));
+      if (!Number.isFinite(amount) || amount < 100 || amount > 10_000_000) return res.status(400).json({ error: "Valor inválido (mínimo R$ 1,00).", code: "INVALID_AMOUNT" });
+      const clinic = db.prepare("SELECT * FROM clinics WHERE id = ?").get(req.clinic.id);
+      if (!String(clinic?.pix_key || "").trim()) {
+        return res.status(400).json({ error: "A clínica ainda não tem chave Pix. Peça para a gestão cadastrar no Estúdio do Site.", code: "PIX_KEY_MISSING" });
+      }
+      const patient = a.patient_id ? db.prepare("SELECT name FROM patients WHERE id = ?").get(a.patient_id) : null;
+      const description = `Consulta${patient ? ` · ${patient.name}` : ""}`;
+      const existingTx = db
+        .prepare("SELECT * FROM transactions WHERE clinic_id = ? AND appointment_id = ? AND type = 'income' AND method = 'pix' AND status = 'pending' AND category = 'consulta' AND amount_cents = ? ORDER BY created_at DESC LIMIT 1")
+        .get(req.clinic.id, a.id, amount);
+      const qrOpts = {
+        key: clinic.pix_key,
+        keyType: clinic.pix_key_type,
+        merchantName: clinic.pix_merchant_name || clinic.name,
+        merchantCity: clinic.pix_merchant_city || clinic.city || "SAO PAULO",
+        amountCents: amount,
+        description: description.slice(0, 40),
+      };
+      const pix = await generatePixQr({ ...qrOpts, txid: existingTx?.pix_txid || makePixTxid("CNS") });
+
+      const finalTx = withImmediateTx(db, () => {
+        const freshAppt = getAppt(req);
+        if (!freshAppt) return { notFound: true };
+        if (["cancelled", "no_show", "blocked"].includes(freshAppt.status)) {
+          transition("appointment", freshAppt.status, "confirm", {
+            message: "Não é possível gerar cobrança Pix para atendimento cancelado ou com falta.",
+          });
+        }
+        const tx = db
+          .prepare("SELECT * FROM transactions WHERE clinic_id = ? AND appointment_id = ? AND type = 'income' AND method = 'pix' AND status = 'pending' AND category = 'consulta' AND amount_cents = ? ORDER BY created_at DESC LIMIT 1")
+          .get(req.clinic.id, freshAppt.id, amount);
+        if (tx) {
+          return { id: tx.id, payload: tx.pix_payload || pix.payload };
+        }
+        const id = makeId("tx");
+        db.prepare(`
+          INSERT INTO transactions (id, clinic_id, patient_id, appointment_id, professional_id, type, category, description, amount_cents, method, status, pix_txid, pix_payload, due_date, created_at)
+          VALUES (?, ?, ?, ?, ?, 'income', 'consulta', ?, ?, 'pix', 'pending', ?, ?, ?, ?)
+        `).run(id, req.clinic.id, freshAppt.patient_id, freshAppt.id, freshAppt.professional_id, description, amount, pix.txid, pix.payload, getSaoPauloTodayDateStr(), nowIso());
+        return { id, payload: pix.payload };
+      });
+      if (finalTx.notFound) return res.status(404).json({ error: "Atendimento não encontrado.", code: "NOT_FOUND" });
+      return res.status(201).json({ transactionId: finalTx.id, pix: { payload: finalTx.payload, qrDataUrl: pix.qrDataUrl, amountCents: amount } });
+    } catch (err) {
+      return next(err);
     }
-    const patient = a.patient_id ? db.prepare("SELECT name FROM patients WHERE id = ?").get(a.patient_id) : null;
-    const description = `Consulta${patient ? ` · ${patient.name}` : ""}`;
-    let tx = db
-      .prepare("SELECT * FROM transactions WHERE clinic_id = ? AND appointment_id = ? AND type = 'income' AND method = 'pix' AND status = 'pending' AND category = 'consulta' AND amount_cents = ? ORDER BY created_at DESC LIMIT 1")
-      .get(req.clinic.id, a.id, amount);
-    const qrOpts = {
-      key: clinic.pix_key,
-      keyType: clinic.pix_key_type,
-      merchantName: clinic.pix_merchant_name || clinic.name,
-      merchantCity: clinic.pix_merchant_city || clinic.city || "SAO PAULO",
-      amountCents: amount,
-      description: description.slice(0, 40),
-    };
-    const pix = await generatePixQr({ ...qrOpts, txid: tx?.pix_txid || makePixTxid("CNS") });
-    if (!tx) {
-      const id = makeId("tx");
-      db.prepare(`
-        INSERT INTO transactions (id, clinic_id, patient_id, appointment_id, professional_id, type, category, description, amount_cents, method, status, pix_txid, pix_payload, due_date, created_at)
-        VALUES (?, ?, ?, ?, ?, 'income', 'consulta', ?, ?, 'pix', 'pending', ?, ?, ?, ?)
-      `).run(id, req.clinic.id, a.patient_id, a.id, a.professional_id, description, amount, pix.txid, pix.payload, getSaoPauloTodayDateStr(), nowIso());
-      tx = { id };
-    }
-    return res.status(201).json({ transactionId: tx.id, pix: { payload: pix.payload, qrDataUrl: pix.qrDataUrl, amountCents: amount } });
   });
 
   /**
@@ -557,32 +636,63 @@ export function createFilaRouter(db, { requireAuth, activeClinic, examesDir, ai 
    */
   router.post("/fila/:id/pagamento", (req, res) => {
     if (!hasAccess(req, "recepcao")) return deny(res);
-    const a = getAppt(req);
-    if (!a) return res.status(404).json({ error: "Atendimento não encontrado.", code: "NOT_FOUND" });
     const method = METODOS.includes(req.body?.method) ? req.body.method : "pix";
     const ts = nowIso();
     const today = getSaoPauloTodayDateStr();
-    const pend = req.body?.transactionId
-      ? db.prepare("SELECT * FROM transactions WHERE id = ? AND clinic_id = ? AND appointment_id = ? AND type = 'income' AND status = 'pending'").get(String(req.body.transactionId), req.clinic.id, a.id)
-      : null;
-    let txId;
-    if (pend) {
-      txId = pend.id;
-      db.prepare("UPDATE transactions SET status = 'paid', method = ?, paid_at = ?, due_date = ? WHERE id = ?").run(method, ts, today, pend.id);
-    } else {
-      const amount = Math.round(Number(req.body?.amountCents));
-      if (!Number.isFinite(amount) || amount <= 0 || amount > 10_000_000) return res.status(400).json({ error: "Valor inválido.", code: "INVALID_AMOUNT" });
-      txId = makeId("tx");
-      const patient = a.patient_id ? db.prepare("SELECT name FROM patients WHERE id = ?").get(a.patient_id) : null;
-      db.prepare(`
-        INSERT INTO transactions (id, clinic_id, patient_id, appointment_id, professional_id, type, category, description, amount_cents, method, status, due_date, paid_at, created_at)
-        VALUES (?, ?, ?, ?, ?, 'income', 'consulta', ?, ?, ?, 'paid', ?, ?, ?)
-      `).run(txId, req.clinic.id, a.patient_id, a.id, a.professional_id, `Consulta${patient ? ` · ${patient.name}` : ""}`, amount, method, today, ts, ts);
-    }
-    db.prepare("UPDATE transactions SET status = 'cancelled' WHERE clinic_id = ? AND appointment_id = ? AND type = 'income' AND status = 'pending' AND category = 'consulta' AND method = 'pix' AND id != ?").run(req.clinic.id, a.id, txId);
-    db.prepare("UPDATE recepcao_tarefas SET done_at = ?, done_by = ? WHERE clinic_id = ? AND appointment_id = ? AND kind = 'cobrar' AND done_at IS NULL").run(ts, who(req), req.clinic.id, a.id);
-    audit(db, req, "fila.pagamento", { meta: { appointmentId: a.id, method, transactionId: txId } });
-    return res.status(201).json({ ok: true, transactionId: txId });
+    const requestedTxId = req.body?.transactionId ? String(req.body.transactionId) : null;
+
+    const resTx = withImmediateTx(db, () => {
+      const a = getAppt(req);
+      if (!a) return { notFound: true };
+      if (["cancelled", "no_show", "blocked"].includes(a.status)) {
+        transition("appointment", a.status, "confirm", {
+          message: "Não é possível registrar pagamento para atendimento cancelado ou com falta.",
+        });
+      }
+
+      let txId;
+      if (requestedTxId) {
+        const existingTx = db
+          .prepare("SELECT * FROM transactions WHERE id = ? AND clinic_id = ? AND appointment_id = ? AND type = 'income'")
+          .get(requestedTxId, req.clinic.id, a.id);
+        if (!existingTx) return { txNotFound: true };
+        const nextStatus = transition("transaction", existingTx.status, "pay");
+        txId = existingTx.id;
+        db.prepare("UPDATE transactions SET status = ?, method = ?, paid_at = ?, due_date = ? WHERE id = ?").run(
+          nextStatus,
+          method,
+          ts,
+          today,
+          existingTx.id,
+        );
+      } else {
+        const amount = Math.round(Number(req.body?.amountCents));
+        if (!Number.isFinite(amount) || amount <= 0 || amount > 10_000_000) {
+          return { invalidAmount: true };
+        }
+        txId = makeId("tx");
+        const patient = a.patient_id ? db.prepare("SELECT name FROM patients WHERE id = ?").get(a.patient_id) : null;
+        db.prepare(`
+          INSERT INTO transactions (id, clinic_id, patient_id, appointment_id, professional_id, type, category, description, amount_cents, method, status, due_date, paid_at, created_at)
+          VALUES (?, ?, ?, ?, ?, 'income', 'consulta', ?, ?, ?, 'paid', ?, ?, ?)
+        `).run(txId, req.clinic.id, a.patient_id, a.id, a.professional_id, `Consulta${patient ? ` · ${patient.name}` : ""}`, amount, method, today, ts, ts);
+      }
+      const otherPending = db
+        .prepare("SELECT id, status FROM transactions WHERE clinic_id = ? AND appointment_id = ? AND type = 'income' AND status = 'pending' AND category = 'consulta' AND method = 'pix' AND id != ?")
+        .all(req.clinic.id, a.id, txId);
+      for (const p of otherPending) {
+        const nextCancel = transition("transaction", p.status, "cancel");
+        db.prepare("UPDATE transactions SET status = ? WHERE id = ?").run(nextCancel, p.id);
+      }
+      db.prepare("UPDATE recepcao_tarefas SET done_at = ?, done_by = ? WHERE clinic_id = ? AND appointment_id = ? AND kind = 'cobrar' AND done_at IS NULL").run(ts, who(req), req.clinic.id, a.id);
+      return { appointmentId: a.id, txId };
+    });
+
+    if (resTx.notFound) return res.status(404).json({ error: "Atendimento não encontrado.", code: "NOT_FOUND" });
+    if (resTx.txNotFound) return res.status(404).json({ error: "Cobrança Pix não encontrada.", code: "NOT_FOUND" });
+    if (resTx.invalidAmount) return res.status(400).json({ error: "Valor inválido.", code: "INVALID_AMOUNT" });
+    audit(db, req, "fila.pagamento", { meta: { appointmentId: resTx.appointmentId, method, transactionId: resTx.txId } });
+    return res.status(201).json({ ok: true, transactionId: resTx.txId });
   });
 
   /** Link da TV com o código: só para quem é da recepção ou da gestão daquela clínica. */
@@ -645,12 +755,26 @@ export function createFilaRouter(db, { requireAuth, activeClinic, examesDir, ai 
 
   router.post("/tarefas/:id/concluir", (req, res) => {
     if (!hasAccess(req, "recepcao")) return deny(res);
-    const t = db.prepare("SELECT * FROM recepcao_tarefas WHERE id = ? AND clinic_id = ?").get(req.params.id, req.clinic.id);
-    if (!t) return res.status(404).json({ error: "Tarefa não encontrada.", code: "NOT_FOUND" });
-    db.prepare("UPDATE recepcao_tarefas SET done_at = ?, done_by = ? WHERE id = ?").run(nowIso(), who(req), t.id);
-    if (t.exam_id && t.kind === "exame_entregar") {
-      db.prepare("UPDATE exames SET status = 'entregue', delivered_at = COALESCE(delivered_at, ?) WHERE id = ? AND clinic_id = ?").run(nowIso(), t.exam_id, req.clinic.id);
-    }
+    const ts = nowIso();
+    const resTx = withImmediateTx(db, () => {
+      const t = db.prepare("SELECT * FROM recepcao_tarefas WHERE id = ? AND clinic_id = ?").get(req.params.id, req.clinic.id);
+      if (!t) return { notFound: true };
+      db.prepare("UPDATE recepcao_tarefas SET done_at = ?, done_by = ? WHERE id = ?").run(ts, who(req), t.id);
+      if (t.exam_id && t.kind === "exame_entregar") {
+        const exam = db.prepare("SELECT id, status FROM exames WHERE id = ? AND clinic_id = ?").get(t.exam_id, req.clinic.id);
+        if (exam && exam.status === "avaliado") {
+          const nextExam = transition("exam", exam.status, "deliver");
+          db.prepare("UPDATE exames SET status = ?, delivered_at = COALESCE(delivered_at, ?) WHERE id = ? AND clinic_id = ?").run(
+            nextExam,
+            ts,
+            exam.id,
+            req.clinic.id,
+          );
+        }
+      }
+      return { ok: true };
+    });
+    if (resTx.notFound) return res.status(404).json({ error: "Tarefa não encontrada.", code: "NOT_FOUND" });
     return res.json({ ok: true });
   });
 
@@ -679,6 +803,9 @@ export function createFilaRouter(db, { requireAuth, activeClinic, examesDir, ai 
   router.post("/exames", (req, res) => {
     if (!hasAccess(req, "profissional", "enfermagem")) return deny(res);
     const body = req.body || {};
+    if (!isPlainObject(body) || hasNonStringField(body, ["patientId", "appointmentId", "name"])) {
+      return res.status(400).json({ error: "Dados do exame inválidos.", code: "INVALID_INPUT" });
+    }
     const patient = db.prepare("SELECT id FROM patients WHERE id = ? AND clinic_id = ?").get(String(body.patientId || ""), req.clinic.id);
     if (!patient) return res.status(404).json({ error: "Paciente não encontrado.", code: "NOT_FOUND" });
     const names = (Array.isArray(body.names) ? body.names : [body.name])
@@ -702,7 +829,10 @@ export function createFilaRouter(db, { requireAuth, activeClinic, examesDir, ai 
     if (!hasAccess(req, "recepcao", "enfermagem", "profissional")) return deny(res);
     const e = getExam(req);
     if (!e) return res.status(404).json({ error: "Exame não encontrado.", code: "NOT_FOUND" });
-    if (e.status === "entregue") return res.status(409).json({ error: "Este exame já foi entregue.", code: "INVALID_STATE" });
+    const nextStatus = transition("exam", e.status, "arrive", {
+      message: "Este exame já foi entregue.",
+      code: "INVALID_STATE",
+    });
     let file = null;
     const f = req.body?.file;
     if (f && f.dataBase64) {
@@ -719,10 +849,10 @@ export function createFilaRouter(db, { requireAuth, activeClinic, examesDir, ai 
     }
     const ts = nowIso();
     db.prepare(`
-      UPDATE exames SET status = CASE WHEN status = 'pedido' THEN 'chegou' ELSE status END, arrived_at = COALESCE(arrived_at, ?),
+      UPDATE exames SET status = ?, arrived_at = COALESCE(arrived_at, ?),
         file_name = COALESCE(?, file_name), file_path = COALESCE(?, file_path), file_mime = COALESCE(?, file_mime)
       WHERE id = ?
-    `).run(ts, file?.name ?? null, file?.path ?? null, file?.mime ?? null, e.id);
+    `).run(nextStatus, ts, file?.name ?? null, file?.path ?? null, file?.mime ?? null, e.id);
     return res.json({ exam: formatExam(getExam(req), req) });
   });
 
@@ -763,6 +893,9 @@ export function createFilaRouter(db, { requireAuth, activeClinic, examesDir, ai 
   router.post("/anexos", (req, res) => {
     if (!hasClinicalAccess(req)) return deny(res, "Anexos do atendimento são feitos pela equipe clínica.");
     const body = req.body || {};
+    if (!isPlainObject(body) || hasNonStringField(body, ["patientId", "appointmentId", "title"])) {
+      return res.status(400).json({ error: "Dados do anexo inválidos.", code: "INVALID_INPUT" });
+    }
     const patient = db.prepare("SELECT id FROM patients WHERE id = ? AND clinic_id = ?").get(String(body.patientId || ""), req.clinic.id);
     if (!patient) return res.status(404).json({ error: "Paciente não encontrado.", code: "NOT_FOUND" });
     const appt = body.appointmentId
@@ -814,35 +947,41 @@ export function createFilaRouter(db, { requireAuth, activeClinic, examesDir, ai 
   /** Profissional avalia: o resultado fica no prontuario; a recepcao recebe so o recado e o que fazer. */
   router.post("/exames/:id/avaliar", (req, res) => {
     if (!hasAccess(req, "profissional")) return deny(res);
-    const e = getExam(req);
-    if (!e) return res.status(404).json({ error: "Exame não encontrado.", code: "NOT_FOUND" });
-    const acao = req.body?.acao === "agendar_retorno" ? "agendar_retorno" : "entregar";
-    const recado = cleanText(req.body?.recado, 300) || (acao === "entregar" ? "Pode entregar ao paciente." : "Agendar retorno para mostrar o resultado.");
     const ts = nowIso();
-    const isCrit = req.body?.isCritical ? 1 : 0;
-    db.prepare(
-      "UPDATE exames SET status = 'avaliado', evaluated_at = ?, arrived_at = COALESCE(arrived_at, ?), result_note = ?, result_value = ?, unit = ?, ref_range = ?, is_critical = ?, recado = ?, acao = ? WHERE id = ?",
-    ).run(
-      ts,
-      ts,
-      cleanText(req.body?.resultNote, 2000),
-      cleanText(req.body?.resultValue, 80),
-      cleanText(req.body?.unit, 40),
-      cleanText(req.body?.refRange, 100),
-      isCrit,
-      recado,
-      acao,
-      e.id,
-    );
-    addTask(req.clinic.id, {
-      patientId: e.patient_id,
-      examId: e.id,
-      kind: acao === "entregar" ? "exame_entregar" : "exame_retorno",
-      title: acao === "entregar" ? `Entregar resultado: ${e.name}` : `Agendar retorno (exame ${e.name})`,
-      detail: recado,
-      dueDate: getSaoPauloTodayDateStr(),
-      by: who(req),
+    const resTx = withImmediateTx(db, () => {
+      const e = getExam(req);
+      if (!e) return { notFound: true };
+      const nextStatus = transition("exam", e.status, "evaluate");
+      const acao = req.body?.acao === "agendar_retorno" ? "agendar_retorno" : "entregar";
+      const recado = cleanText(req.body?.recado, 300) || (acao === "entregar" ? "Pode entregar ao paciente." : "Agendar retorno para mostrar o resultado.");
+      const isCrit = req.body?.isCritical ? 1 : 0;
+      db.prepare(
+        "UPDATE exames SET status = ?, evaluated_at = ?, arrived_at = COALESCE(arrived_at, ?), result_note = ?, result_value = ?, unit = ?, ref_range = ?, is_critical = ?, recado = ?, acao = ? WHERE id = ?",
+      ).run(
+        nextStatus,
+        ts,
+        ts,
+        cleanText(req.body?.resultNote, 2000),
+        cleanText(req.body?.resultValue, 80),
+        cleanText(req.body?.unit, 40),
+        cleanText(req.body?.refRange, 100),
+        isCrit,
+        recado,
+        acao,
+        e.id,
+      );
+      addTask(req.clinic.id, {
+        patientId: e.patient_id,
+        examId: e.id,
+        kind: acao === "entregar" ? "exame_entregar" : "exame_retorno",
+        title: acao === "entregar" ? `Entregar resultado: ${e.name}` : `Agendar retorno (exame ${e.name})`,
+        detail: recado,
+        dueDate: getSaoPauloTodayDateStr(),
+        by: who(req),
+      });
+      return { ok: true };
     });
+    if (resTx.notFound) return res.status(404).json({ error: "Exame não encontrado.", code: "NOT_FOUND" });
     return res.json({ exam: formatExam(getExam(req), req) });
   });
 
@@ -870,12 +1009,19 @@ export function createFilaRouter(db, { requireAuth, activeClinic, examesDir, ai 
 
   router.post("/exames/:id/entregue", (req, res) => {
     if (!hasAccess(req, "recepcao")) return deny(res);
-    const e = getExam(req);
-    if (!e) return res.status(404).json({ error: "Exame não encontrado.", code: "NOT_FOUND" });
-    if (e.status !== "avaliado") return res.status(409).json({ error: "O profissional ainda não avaliou este exame.", code: "NOT_EVALUATED" });
     const ts = nowIso();
-    db.prepare("UPDATE exames SET status = 'entregue', delivered_at = ? WHERE id = ?").run(ts, e.id);
-    db.prepare("UPDATE recepcao_tarefas SET done_at = ?, done_by = ? WHERE clinic_id = ? AND exam_id = ? AND done_at IS NULL").run(ts, who(req), req.clinic.id, e.id);
+    const resTx = withImmediateTx(db, () => {
+      const e = getExam(req);
+      if (!e) return { notFound: true };
+      const nextStatus = transition("exam", e.status, "deliver", {
+        message: "O profissional ainda não avaliou este exame.",
+        code: "NOT_EVALUATED",
+      });
+      db.prepare("UPDATE exames SET status = ?, delivered_at = ? WHERE id = ?").run(nextStatus, ts, e.id);
+      db.prepare("UPDATE recepcao_tarefas SET done_at = ?, done_by = ? WHERE clinic_id = ? AND exam_id = ? AND done_at IS NULL").run(ts, who(req), req.clinic.id, e.id);
+      return { ok: true };
+    });
+    if (resTx.notFound) return res.status(404).json({ error: "Exame não encontrado.", code: "NOT_FOUND" });
     return res.json({ exam: formatExam(getExam(req), req) });
   });
 

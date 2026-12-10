@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { Camera, CircleCheck, Copy, KeyRound, Lock, LogOut, Moon, ShieldCheck, Sun } from "lucide-react";
 import { api, type MeuPerfil as Perfil } from "../lib/api";
 import { ClinicIcon, ClinicStat } from "../components/ClinicStat";
-import { fileToBase64 } from "../components/ExamesPanel";
+import { fileToBase64 } from "../lib/exames-utils";
 import { navigate } from "../lib/router";
 import type { ClinicIconName } from "../lib/clinic-icons";
 

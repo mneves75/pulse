@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { FileText, LoaderCircle, Paperclip, Trash, Upload } from "lucide-react";
 import { api, ApiError, type Anexo } from "../lib/api";
-import { fileToBase64 } from "./ExamesPanel";
+import { fileToBase64 } from "../lib/exames-utils";
 
 const ACEITA = ["application/pdf", "image/jpeg", "image/png"];
 const MAX = 8 * 1024 * 1024;

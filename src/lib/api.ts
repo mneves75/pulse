@@ -302,6 +302,7 @@ export interface AdminContextResponse {
   professionals: ProfessionalItem[];
   services: ServiceItem[];
   stages: string[];
+  primeiroAcesso?: PrimeiroAcesso;
 }
 
 export interface PublicGalleryItem {

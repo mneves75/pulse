@@ -322,7 +322,7 @@ export const PrimeiroAcesso: React.FC<{
       case "oi":
         return (
           <div className="pa-arte" aria-hidden="true">
-            <img className="pa-mascote" src="/pulsinho.png" alt="" draggable={false} />
+            <img className="pa-mascote" src="/pulsinho.webp" width={150} height={150} alt="" draggable={false} />
           </div>
         );
       case "clinica":
@@ -426,7 +426,7 @@ export const PrimeiroAcesso: React.FC<{
       case "pronto":
         return (
           <div className="pa-arte" aria-hidden="true">
-            <img className="pa-mascote" src="/pulsinho.png" alt="" draggable={false} />
+            <img className="pa-mascote" src="/pulsinho.webp" width={150} height={150} alt="" draggable={false} />
             <span className="pa-tag is-a">
               <Check size={13} /> {totalProf} na equipe
             </span>

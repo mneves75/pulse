@@ -1,6 +1,5 @@
 import React, { useMemo, useState } from "react";
 import { Download, Printer, ShieldCheck, X } from "lucide-react";
-import html2pdf from "html2pdf.js";
 import { api } from "../lib/api";
 import { summarizeOdontoLines, type OdontoData } from "../lib/especialidades";
 
@@ -192,6 +191,7 @@ export const DocumentoClinico: React.FC<{
     setPdfGenerating(true);
     setPdfError("");
     try {
+      const { default: html2pdf } = await import("html2pdf.js");
       const blob = await html2pdf().set({
         margin: [8, 8, 8, 8],
         image: { type: "png" },

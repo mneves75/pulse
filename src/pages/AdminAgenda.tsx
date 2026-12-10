@@ -271,12 +271,18 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
   const [activeAppointment, setActiveAppointment] = useState<AppointmentItem | null>(null);
   // Convênios ativos: o atendimento pode ser "pago por" um deles (Contratos).
   const [payers, setPayers] = useState<ContractPayer[]>([]);
+  const [payersLoadedClinic, setPayersLoadedClinic] = useState<string | null>(null);
   useEffect(() => {
+    const clinicId = ctx?.clinic?.id || "";
+    if (!drawerMode || payersLoadedClinic === clinicId) return;
     api.gestao
       .payers()
-      .then((r) => setPayers(r.payers))
+      .then((r) => {
+        setPayers(r.payers);
+        setPayersLoadedClinic(clinicId);
+      })
       .catch(() => setPayers([]));
-  }, [ctx?.clinic?.id]);
+  }, [drawerMode, ctx?.clinic?.id, payersLoadedClinic]);
   const [patientsCache, setPatientsCache] = useState<PatientBriefItem[]>([]);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 

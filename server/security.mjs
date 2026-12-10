@@ -1,4 +1,7 @@
 import crypto from "node:crypto";
+import fs from "node:fs";
+import net from "node:net";
+import path from "node:path";
 import { makeId, AUDIT_GENESIS_HASH, computeAuditEntryHash } from "./db.mjs";
 export { AUDIT_GENESIS_HASH, computeAuditEntryHash };
 
@@ -75,7 +78,7 @@ export function isSetupTokenRequired() {
 
 export function getSetupToken() {
   if (process.env.PULSO_SETUP_TOKEN) return String(process.env.PULSO_SETUP_TOKEN);
-  if (!setupToken) setupToken = crypto.randomBytes(9).toString("base64url");
+  if (!setupToken) setupToken = crypto.randomBytes(12).toString("base64url");
   return setupToken;
 }
 
@@ -92,6 +95,68 @@ export function checkSetupToken(candidate) {
 // ---------------------------------------------------------------------------
 export function getClientIp(req) {
   return String(req.ip || req.socket?.remoteAddress || "0.0.0.0").slice(0, 80);
+}
+
+/** Normaliza IP para rate limit: IPv4 mapeado vira IPv4; IPv6 agrupa pelo prefixo /64. */
+export function normalizeRateLimitIp(rawIp) {
+  const clean = String(rawIp || "").trim().replace(/^\[|\]$/g, "").replace(/%.*$/, "").toLowerCase();
+  if (!clean) return "0.0.0.0";
+  if (net.isIPv4(clean)) return clean;
+  if (!net.isIPv6(clean)) return clean;
+  const [headStr, tailStr] = clean.split("::");
+  const head = headStr ? headStr.split(":").filter(Boolean) : [];
+  const tail = tailStr !== undefined ? tailStr.split(":").filter(Boolean) : [];
+  const expandPart = (parts) => {
+    const out = [];
+    for (const p of parts) {
+      if (p.includes(".") && net.isIPv4(p)) {
+        const octets = p.split(".").map(Number);
+        out.push(((octets[0] << 8) | octets[1]).toString(16), ((octets[2] << 8) | octets[3]).toString(16));
+      } else {
+        out.push(parseInt(p || "0", 16).toString(16));
+      }
+    }
+    return out;
+  };
+  const h = expandPart(head);
+  const t = expandPart(tail);
+  const missing = Math.max(0, 8 - (h.length + t.length));
+  const groups = [...h, ...new Array(missing).fill("0"), ...t].slice(0, 8);
+  if (groups[0] === "0" && groups[1] === "0" && groups[2] === "0" && groups[3] === "0" && groups[4] === "0" && groups[5] === "ffff") {
+    const hi = parseInt(groups[6], 16);
+    const lo = parseInt(groups[7], 16);
+    return `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`;
+  }
+  return `${groups.slice(0, 4).join(":")}::/64`;
+}
+
+export function getRateLimitIpKey(req) {
+  return normalizeRateLimitIp(getClientIp(req));
+}
+
+/** Soma o tamanho em bytes dos arquivos regulares dentro de um diretório (0 se não existir). */
+export function dirSizeBytes(dir) {
+  try {
+    let total = 0;
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (entry.isFile()) total += fs.statSync(path.join(dir, entry.name)).size;
+    }
+    return total;
+  } catch {
+    return 0;
+  }
+}
+
+export function isPlainObject(val) {
+  return Boolean(val) && typeof val === "object" && !Array.isArray(val);
+}
+
+export function hasNonStringField(obj, keys) {
+  if (!isPlainObject(obj)) return "_body";
+  for (const k of keys) {
+    if (obj[k] !== undefined && obj[k] !== null && typeof obj[k] !== "string") return k;
+  }
+  return null;
 }
 
 // ---------------------------------------------------------------------------

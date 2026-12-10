@@ -29,6 +29,12 @@ import {
   isProfessionalSlotFree,
   toSaoPauloIso,
 } from "./routes-public.mjs";
+import {
+  recoveryStatusToEvent,
+  transactionStatusToEvent,
+  transition,
+  withImmediateTx,
+} from "./estados.mjs";
 import { conferirUrlDeWebhook, deliverWebhook, dispatchWebhookEvent } from "./webhooks.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -488,13 +494,19 @@ export function recordRecoveryAction(db, clinic, body = {}) {
     );
 
     if (status === "recovered" && appointmentId && body.confirmAppointment) {
-      db.prepare(`
-        UPDATE appointments
-        SET status = CASE WHEN status = 'scheduled' THEN 'confirmed' ELSE status END,
-            confirmed_at = COALESCE(confirmed_at, ?),
-            updated_at = ?
-        WHERE id = ? AND clinic_id = ?
-      `).run(nowIso, nowIso, appointmentId, clinic.id);
+      const apptRow = db
+        .prepare("SELECT status FROM appointments WHERE id = ? AND clinic_id = ? LIMIT 1")
+        .get(appointmentId, clinic.id);
+      if (apptRow && apptRow.status === "scheduled") {
+        const nextApptStatus = transition("appointment", apptRow.status, "confirm");
+        db.prepare(`
+          UPDATE appointments
+          SET status = ?,
+              confirmed_at = COALESCE(confirmed_at, ?),
+              updated_at = ?
+          WHERE id = ? AND clinic_id = ?
+        `).run(nextApptStatus, nowIso, nowIso, appointmentId, clinic.id);
+      }
     }
 
     const created = db
@@ -1191,9 +1203,13 @@ export function createGrowthAdminRouter(db) {
     }
 
     const body = req.body || {};
-    const status = body.status != null ? String(body.status).trim() : existing.status;
-    if (!VALID_RECOVERY_STATUSES.has(status)) {
-      return res.status(400).json({ error: "Status inválido.", code: "INVALID_STATUS" });
+    let status = existing.status;
+    if (body.status != null && String(body.status).trim() !== existing.status) {
+      const targetStatus = String(body.status).trim();
+      if (!VALID_RECOVERY_STATUSES.has(targetStatus)) {
+        return res.status(400).json({ error: "Status inválido.", code: "INVALID_STATUS" });
+      }
+      status = transition("recovery", existing.status, recoveryStatusToEvent(targetStatus));
     }
 
     let recoveredCents =
@@ -1241,7 +1257,18 @@ export function createGrowthAdminRouter(db) {
 
   router.get("/finance/summary", (req, res) => {
     const data = buildFinanceSummary(db, req.clinic, req.query || {});
-    return res.json(data);
+    const c = req.clinic;
+    return res.json({
+      ...data,
+      pixConfig: {
+        pixKey: c.pix_key || "",
+        pixKeyType: c.pix_key_type || "aleatoria",
+        pixMerchantName: c.pix_merchant_name || c.name || "",
+        pixMerchantCity: c.pix_merchant_city || c.city || "",
+        depositRequired: c.deposit_required !== 0,
+        payAtClinic: c.pay_at_clinic !== 0,
+      },
+    });
   });
 
   /** Painel do Financeiro: 12 meses, mês até hoje × mesmo período do mês passado, a receber, últimos recebimentos. */
@@ -1483,39 +1510,54 @@ export function createGrowthAdminRouter(db) {
 
   router.post("/finance/transactions/:id/pay", (req, res) => {
     const clinic = req.clinic;
-    const existing = db
-      .prepare("SELECT * FROM transactions WHERE id = ? AND clinic_id = ? LIMIT 1")
-      .get(req.params.id, clinic.id);
-    if (!existing) {
-      return res.status(404).json({ error: "Lançamento não encontrado.", code: "NOT_FOUND" });
-    }
-
     const body = req.body || {};
-    const method = body.method && VALID_TX_METHODS.has(txMethod(body.method)) ? txMethod(body.method) : existing.method;
     const nowIso = new Date().toISOString();
-    const paidAt = existing.paid_at || nowIso;
 
-    db.prepare(`
-      UPDATE transactions
-      SET status = 'paid', method = ?, paid_at = ?
-      WHERE id = ? AND clinic_id = ?
-    `).run(method, paidAt, existing.id, clinic.id);
+    const resTx = withImmediateTx(db, () => {
+      const existing = db
+        .prepare("SELECT * FROM transactions WHERE id = ? AND clinic_id = ? LIMIT 1")
+        .get(req.params.id, clinic.id);
+      if (!existing) return { notFound: true };
 
-    let appointmentSynced = false;
-    if (existing.appointment_id && existing.type === "income" && existing.category === "sinal_pix") {
-      const appt = db
-        .prepare("SELECT id, status, patient_id FROM appointments WHERE id = ? AND clinic_id = ? LIMIT 1")
-        .get(existing.appointment_id, clinic.id);
-      if (appt) {
+      let appt = null;
+      if (existing.appointment_id) {
+        appt = db
+          .prepare("SELECT id, status, deposit_status, patient_id FROM appointments WHERE id = ? AND clinic_id = ? LIMIT 1")
+          .get(existing.appointment_id, clinic.id);
+        if (appt && ["cancelled", "no_show", "blocked"].includes(appt.status)) {
+          transition("appointment", appt.status, "confirm", {
+            message: "Não é possível registrar pagamento para atendimento cancelado, bloqueado ou com falta.",
+          });
+        }
+      }
+
+      const nextTxStatus = transition("transaction", existing.status, "pay");
+      const method = body.method && VALID_TX_METHODS.has(txMethod(body.method)) ? txMethod(body.method) : existing.method;
+      const paidAt = existing.paid_at || nowIso;
+
+      db.prepare(`
+        UPDATE transactions
+        SET status = ?, method = ?, paid_at = ?
+        WHERE id = ? AND clinic_id = ?
+      `).run(nextTxStatus, method, paidAt, existing.id, clinic.id);
+
+      let appointmentSynced = false;
+      if (appt && existing.type === "income" && existing.category === "sinal_pix") {
+        const nextDeposit = ["pending", "reported"].includes(appt.deposit_status)
+          ? transition("deposit", appt.deposit_status, "pay")
+          : appt.deposit_status;
+        const nextApptStatus = appt.status === "scheduled"
+          ? transition("appointment", appt.status, "confirm")
+          : appt.status;
         db.prepare(`
           UPDATE appointments
-          SET deposit_status = 'paid',
+          SET deposit_status = ?,
               deposit_paid_at = COALESCE(deposit_paid_at, ?),
-              status = CASE WHEN status = 'scheduled' THEN 'confirmed' ELSE status END,
+              status = ?,
               confirmed_at = COALESCE(confirmed_at, ?),
               updated_at = ?
           WHERE id = ? AND clinic_id = ?
-        `).run(paidAt, paidAt, nowIso, appt.id, clinic.id);
+        `).run(nextDeposit, paidAt, nextApptStatus, paidAt, nowIso, appt.id, clinic.id);
         appointmentSynced = true;
 
         if (appt.patient_id) {
@@ -1527,7 +1569,13 @@ export function createGrowthAdminRouter(db) {
           `).run(nowIso, appt.patient_id, clinic.id);
         }
       }
+      return { existing, method, appointmentSynced };
+    });
+
+    if (resTx.notFound) {
+      return res.status(404).json({ error: "Lançamento não encontrado.", code: "NOT_FOUND" });
     }
+    const { existing, method, appointmentSynced } = resTx;
 
     const updated = db
       .prepare(`
@@ -1554,32 +1602,45 @@ export function createGrowthAdminRouter(db) {
 
   router.patch("/finance/transactions/:id", (req, res) => {
     const clinic = req.clinic;
-    const existing = db
-      .prepare("SELECT * FROM transactions WHERE id = ? AND clinic_id = ? LIMIT 1")
-      .get(req.params.id, clinic.id);
-    if (!existing) {
-      return res.status(404).json({ error: "Lançamento não encontrado.", code: "NOT_FOUND" });
+    const body = req.body || {};
+    if (body.status != null && !VALID_TX_STATUSES.has(String(body.status))) {
+      return res.status(400).json({ error: "Status inválido.", code: "INVALID_STATUS" });
     }
 
-    const body = req.body || {};
-    const description = body.description != null ? String(body.description).trim().slice(0, 200) : existing.description;
-    const category = body.category != null ? String(body.category).trim().slice(0, 60) : existing.category;
-    const method = body.method != null && VALID_TX_METHODS.has(txMethod(body.method)) ? txMethod(body.method) : existing.method;
-    const status = body.status != null && VALID_TX_STATUSES.has(String(body.status)) ? String(body.status) : existing.status;
-    const amountCents =
-      body.amountCents != null ? Math.max(1, Math.round(Number(body.amountCents))) : existing.amount_cents;
-    const dueDate = body.dueDate != null ? String(body.dueDate).slice(0, 10) : existing.due_date;
-    const professionalId =
-      body.professionalId !== undefined ? (body.professionalId ? String(body.professionalId) : null) : existing.professional_id;
-    const paidAt =
-      status === "paid" ? existing.paid_at || new Date().toISOString() : status === "pending" ? null : existing.paid_at;
+    const resTx = withImmediateTx(db, () => {
+      const existing = db
+        .prepare("SELECT * FROM transactions WHERE id = ? AND clinic_id = ? LIMIT 1")
+        .get(req.params.id, clinic.id);
+      if (!existing) return { notFound: true };
 
-    db.prepare(`
-      UPDATE transactions
-      SET description = ?, category = ?, method = ?, status = ?, amount_cents = ?,
-          due_date = ?, professional_id = ?, paid_at = ?
-      WHERE id = ? AND clinic_id = ?
-    `).run(description, category, method, status, amountCents, dueDate, professionalId, paidAt, existing.id, clinic.id);
+      let status = existing.status;
+      if (body.status != null && String(body.status) !== existing.status) {
+        status = transition("transaction", existing.status, transactionStatusToEvent(String(body.status)));
+      }
+      const description = body.description != null ? String(body.description).trim().slice(0, 200) : existing.description;
+      const category = body.category != null ? String(body.category).trim().slice(0, 60) : existing.category;
+      const method = body.method != null && VALID_TX_METHODS.has(txMethod(body.method)) ? txMethod(body.method) : existing.method;
+      const amountCents =
+        body.amountCents != null ? Math.max(1, Math.round(Number(body.amountCents))) : existing.amount_cents;
+      const dueDate = body.dueDate != null ? String(body.dueDate).slice(0, 10) : existing.due_date;
+      const professionalId =
+        body.professionalId !== undefined ? (body.professionalId ? String(body.professionalId) : null) : existing.professional_id;
+      const paidAt =
+        status === "paid" ? existing.paid_at || new Date().toISOString() : status === "pending" ? null : existing.paid_at;
+
+      db.prepare(`
+        UPDATE transactions
+        SET description = ?, category = ?, method = ?, status = ?, amount_cents = ?,
+            due_date = ?, professional_id = ?, paid_at = ?
+        WHERE id = ? AND clinic_id = ?
+      `).run(description, category, method, status, amountCents, dueDate, professionalId, paidAt, existing.id, clinic.id);
+      return { existing };
+    });
+
+    if (resTx.notFound) {
+      return res.status(404).json({ error: "Lançamento não encontrado.", code: "NOT_FOUND" });
+    }
+    const { existing } = resTx;
 
     const updated = db
       .prepare(`
@@ -2729,22 +2790,11 @@ export function createPublicApiV1Router(db) {
       const endMs = new Date(startsAt).getTime() + durationMin * 60_000;
       const endsAt = toSaoPauloIso(new Date(endMs).toISOString());
 
-      if (!body.allowOverlap) {
-        const slotCheck = isProfessionalSlotFree(db, clinic, professional, startsAt, durationMin);
-        if (!slotCheck.ok) {
-          return res.status(409).json({
-            error: slotCheck.reason || "Horário já ocupado para este profissional.",
-            code: "SLOT_CONFLICT",
-          });
-        }
-      }
-
       const nowIso = new Date().toISOString();
-      let patientId = body.patientId ? String(body.patientId) : null;
-      if (patientId) {
+      if (body.patientId) {
         const found = db
           .prepare("SELECT id FROM patients WHERE id = ? AND clinic_id = ? LIMIT 1")
-          .get(patientId, clinic.id);
+          .get(String(body.patientId), clinic.id);
         if (!found) {
           return res.status(404).json({ error: "patientId não encontrado.", code: "PATIENT_NOT_FOUND" });
         }
@@ -2756,27 +2806,6 @@ export function createPublicApiV1Router(db) {
             error: "Informe patientId ou patientName + patientPhone.",
             code: "MISSING_PATIENT",
           });
-        }
-        const existingPat = db
-          .prepare("SELECT id FROM patients WHERE clinic_id = ? AND phone = ? LIMIT 1")
-          .get(clinic.id, phone);
-        if (existingPat) {
-          patientId = existingPat.id;
-        } else {
-          patientId = makeId("pat");
-          db.prepare(`
-            INSERT INTO patients (id, clinic_id, name, phone, email, stage, estimated_value_cents, source, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, 'agendado', ?, 'api_v1', ?, ?)
-          `).run(
-            patientId,
-            clinic.id,
-            name,
-            phone,
-            String(body.patientEmail || body.patient?.email || "").trim(),
-            Number(service?.price_cents || clinic.avg_ticket_cents || 0),
-            nowIso,
-            nowIso,
-          );
         }
       }
 
@@ -2805,57 +2834,108 @@ export function createPublicApiV1Router(db) {
       const triageToken = makeToken(14);
       const title = String(body.title || service?.name || "Consulta").trim().slice(0, 140);
 
-      db.prepare(`
-        INSERT INTO appointments (
-          id, clinic_id, patient_id, professional_id, service_id, kind, title,
-          starts_at, ends_at, duration_min, status, price_cents, deposit_cents,
-          deposit_status, pix_txid, pix_payload, confirm_token, triage_token,
-          chief_complaint, channel, notes, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, 'consultation', ?, ?, ?, ?, 'scheduled', ?, ?, ?, ?, ?, ?, ?, ?, 'api_v1', ?, ?, ?)
-      `).run(
-        id,
-        clinic.id,
-        patientId,
-        professional.id,
-        service?.id || null,
-        title,
-        startsAt,
-        endsAt,
-        durationMin,
-        priceCents,
-        depositCents,
-        depositCents > 0 ? "pending" : "none",
-        pixTxid,
-        pixPayload,
-        confirmToken,
-        triageToken,
-        String(body.chiefComplaint || "").trim().slice(0, 300),
-        String(body.notes || "").trim().slice(0, 500),
-        nowIso,
-        nowIso,
-      );
+      const resTx = withImmediateTx(db, () => {
+        if (!body.allowOverlap) {
+          const slotCheck = isProfessionalSlotFree(db, clinic, professional, startsAt, durationMin);
+          if (!slotCheck.ok) {
+            return { conflict: slotCheck.reason || "Horário já ocupado para este profissional." };
+          }
+        }
 
-      if (depositCents > 0) {
+        let patientId = body.patientId ? String(body.patientId) : null;
+        if (patientId) {
+          const found = db
+            .prepare("SELECT id FROM patients WHERE id = ? AND clinic_id = ? LIMIT 1")
+            .get(patientId, clinic.id);
+          if (!found) return { patientNotFound: true };
+        } else {
+          const name = String(body.patientName || body.patient?.name || "").trim();
+          const phone = normalizePhoneDigits(body.patientPhone || body.patient?.phone || "");
+          const existingPat = db
+            .prepare("SELECT id FROM patients WHERE clinic_id = ? AND phone = ? LIMIT 1")
+            .get(clinic.id, phone);
+          if (existingPat) {
+            patientId = existingPat.id;
+          } else {
+            patientId = makeId("pat");
+            db.prepare(`
+              INSERT INTO patients (id, clinic_id, name, phone, email, stage, estimated_value_cents, source, created_at, updated_at)
+              VALUES (?, ?, ?, ?, ?, 'agendado', ?, 'api_v1', ?, ?)
+            `).run(
+              patientId,
+              clinic.id,
+              name,
+              phone,
+              String(body.patientEmail || body.patient?.email || "").trim(),
+              Number(service?.price_cents || clinic.avg_ticket_cents || 0),
+              nowIso,
+              nowIso,
+            );
+          }
+        }
+
         db.prepare(`
-          INSERT INTO transactions (
-            id, clinic_id, patient_id, appointment_id, professional_id,
-            type, category, description, amount_cents, method, status,
-            pix_txid, pix_payload, due_date, created_at
-          ) VALUES (?, ?, ?, ?, ?, 'income', 'sinal_pix', ?, ?, 'pix', 'pending', ?, ?, ?, ?)
+          INSERT INTO appointments (
+            id, clinic_id, patient_id, professional_id, service_id, kind, title,
+            starts_at, ends_at, duration_min, status, price_cents, deposit_cents,
+            deposit_status, pix_txid, pix_payload, confirm_token, triage_token,
+            chief_complaint, channel, notes, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, 'consultation', ?, ?, ?, ?, 'scheduled', ?, ?, ?, ?, ?, ?, ?, ?, 'api_v1', ?, ?, ?)
         `).run(
-          makeId("tx"),
+          id,
           clinic.id,
           patientId,
-          id,
           professional.id,
-          `Sinal Pix · ${title}`,
+          service?.id || null,
+          title,
+          startsAt,
+          endsAt,
+          durationMin,
+          priceCents,
           depositCents,
+          depositCents > 0 ? "pending" : "none",
           pixTxid,
           pixPayload,
-          formatDateFromIso(startsAt),
+          confirmToken,
+          triageToken,
+          String(body.chiefComplaint || "").trim().slice(0, 300),
+          String(body.notes || "").trim().slice(0, 500),
+          nowIso,
           nowIso,
         );
+
+        if (depositCents > 0) {
+          db.prepare(`
+            INSERT INTO transactions (
+              id, clinic_id, patient_id, appointment_id, professional_id,
+              type, category, description, amount_cents, method, status,
+              pix_txid, pix_payload, due_date, created_at
+            ) VALUES (?, ?, ?, ?, ?, 'income', 'sinal_pix', ?, ?, 'pix', 'pending', ?, ?, ?, ?)
+          `).run(
+            makeId("tx"),
+            clinic.id,
+            patientId,
+            id,
+            professional.id,
+            `Sinal Pix · ${title}`,
+            depositCents,
+            pixTxid,
+            pixPayload,
+            formatDateFromIso(startsAt),
+            nowIso,
+          );
+        }
+
+        return { patientId };
+      });
+
+      if (resTx.conflict) {
+        return res.status(409).json({ error: resTx.conflict, code: "SLOT_CONFLICT" });
       }
+      if (resTx.patientNotFound) {
+        return res.status(404).json({ error: "patientId não encontrado.", code: "PATIENT_NOT_FOUND" });
+      }
+      const { patientId } = resTx;
 
       const baseOrigin = getBaseOrigin(req);
       const payload = {
@@ -2879,37 +2959,56 @@ export function createPublicApiV1Router(db) {
       void dispatchWebhookEvent(db, clinic.id, "appointment.created", payload);
       return res.status(201).json({ appointment: payload });
     } catch (err) {
+      if (err?.status) return res.status(err.status).json({ error: err.message, code: err.code || "API_ERROR" });
       return res.status(500).json({ error: err?.message || "Erro ao agendar via API v1." });
     }
   });
 
   router.post("/appointments/:id/confirm", requireWrite, attachClinic, (req, res) => {
     const clinic = req.clinic;
-    const appt = db
-      .prepare("SELECT * FROM appointments WHERE id = ? AND clinic_id = ? LIMIT 1")
-      .get(req.params.id, clinic.id);
-    if (!appt) {
-      return res.status(404).json({ error: "Consulta não encontrada.", code: "NOT_FOUND" });
-    }
     const nowIso = new Date().toISOString();
     const markDepositPaid = Boolean(req.body?.depositPaid);
 
-    db.prepare(`
-      UPDATE appointments
-      SET status = CASE WHEN status = 'scheduled' THEN 'confirmed' ELSE status END,
-          confirmed_at = COALESCE(confirmed_at, ?),
-          deposit_status = CASE WHEN ? = 1 THEN 'paid' ELSE deposit_status END,
-          deposit_paid_at = CASE WHEN ? = 1 THEN COALESCE(deposit_paid_at, ?) ELSE deposit_paid_at END,
-          updated_at = ?
-      WHERE id = ? AND clinic_id = ?
-    `).run(nowIso, markDepositPaid ? 1 : 0, markDepositPaid ? 1 : 0, nowIso, nowIso, appt.id, clinic.id);
+    const resTx = withImmediateTx(db, () => {
+      const appt = db
+        .prepare("SELECT * FROM appointments WHERE id = ? AND clinic_id = ? LIMIT 1")
+        .get(req.params.id, clinic.id);
+      if (!appt) return { notFound: true };
+      if (["cancelled", "no_show", "blocked"].includes(appt.status)) {
+        transition("appointment", appt.status, "confirm");
+      }
+      const nextStatus = appt.status === "scheduled" ? transition("appointment", appt.status, "confirm") : appt.status;
+      let nextDeposit = appt.deposit_status;
+      if (markDepositPaid) {
+        nextDeposit = transition("deposit", appt.deposit_status, "pay");
+      }
 
-    if (markDepositPaid) {
       db.prepare(`
-        UPDATE transactions SET status = 'paid', paid_at = COALESCE(paid_at, ?)
-        WHERE appointment_id = ? AND clinic_id = ? AND category = 'sinal_pix' AND status = 'pending'
-      `).run(nowIso, appt.id, clinic.id);
+        UPDATE appointments
+        SET status = ?,
+            confirmed_at = COALESCE(confirmed_at, ?),
+            deposit_status = ?,
+            deposit_paid_at = CASE WHEN ? = 1 THEN COALESCE(deposit_paid_at, ?) ELSE deposit_paid_at END,
+            updated_at = ?
+        WHERE id = ? AND clinic_id = ?
+      `).run(nextStatus, nowIso, nextDeposit, markDepositPaid ? 1 : 0, nowIso, nowIso, appt.id, clinic.id);
+
+      if (markDepositPaid) {
+        const pendingTxs = db
+          .prepare("SELECT id, status FROM transactions WHERE appointment_id = ? AND clinic_id = ? AND category = 'sinal_pix' AND status = 'pending'")
+          .all(appt.id, clinic.id);
+        for (const p of pendingTxs) {
+          const nextTx = transition("transaction", p.status, "pay");
+          db.prepare("UPDATE transactions SET status = ?, paid_at = COALESCE(paid_at, ?) WHERE id = ?").run(nextTx, nowIso, p.id);
+        }
+      }
+      return { appt };
+    });
+
+    if (resTx.notFound) {
+      return res.status(404).json({ error: "Consulta não encontrada.", code: "NOT_FOUND" });
     }
+    const { appt } = resTx;
 
     const updated = db.prepare("SELECT id, status, confirmed_at, deposit_status, deposit_paid_at FROM appointments WHERE id = ?").get(appt.id);
     void dispatchWebhookEvent(db, clinic.id, "appointment.confirmed", {

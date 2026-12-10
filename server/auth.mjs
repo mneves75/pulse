@@ -20,14 +20,18 @@ import {
   audit,
   checkSetupToken,
   getClientIp,
+  getRateLimitIpKey,
   getSessionPolicy,
   getSetupToken,
+  hasNonStringField,
   isDemoEnabled,
+  isPlainObject,
   isSetupTokenRequired,
   lembrarOrigem,
 } from "./security.mjs";
 
 import { decryptSecret, encryptSecret } from "./secrets.mjs";
+import { getSessionState, getTotpState, transition } from "./estados.mjs";
 import {
   buildOtpAuthUri,
   generateRecoveryCodes,
@@ -61,19 +65,22 @@ export function createRateLimiter({
     }
   }
 
+  const resolveMax = () => (typeof maxAttempts === "function" ? Math.max(1, Number(maxAttempts()) || 1) : maxAttempts);
+
   return {
     check(key) {
       const now = Date.now();
       cleanup(now);
+      const limit = resolveMax();
       const entry = buckets.get(key);
       if (!entry || now - entry.windowStart >= windowMs) {
-        return { allowed: true, remaining: maxAttempts, retryAfterSec: 0 };
+        return { allowed: true, remaining: limit, retryAfterSec: 0 };
       }
-      if (entry.count >= maxAttempts) {
+      if (entry.count >= limit) {
         const retryAfterSec = Math.max(1, Math.ceil((entry.windowStart + windowMs - now) / 1000));
         return { allowed: false, remaining: 0, retryAfterSec };
       }
-      return { allowed: true, remaining: maxAttempts - entry.count, retryAfterSec: 0 };
+      return { allowed: true, remaining: limit - entry.count, retryAfterSec: 0 };
     },
     hit(key) {
       const now = Date.now();
@@ -574,7 +581,7 @@ const apiKeyFailures = createRateLimiter({ windowMs: 10 * 60 * 1000, maxAttempts
 
 export function createRequireApiKey(db, requiredScope = "read") {
   return function requireApiKey(req, res, next) {
-    const ipKey = `apikey:${getClientIp(req)}`;
+    const ipKey = `apikey:${getRateLimitIpKey(req)}`;
     const limite = apiKeyFailures.check(ipKey);
     if (!limite.allowed) {
       res.setHeader("Retry-After", String(limite.retryAfterSec));
@@ -758,7 +765,7 @@ export function createAuthRouter(db, { rateLimiter = createRateLimiter() } = {})
   });
 
   router.post("/setup", (req, res) => {
-    const ip = getClientIp(req);
+    const ip = getRateLimitIpKey(req);
     const gate = ipLimiter.check(`setup:${ip}`);
     if (!gate.allowed) return tooMany(res, gate.retryAfterSec);
 
@@ -779,6 +786,9 @@ export function createAuthRouter(db, { rateLimiter = createRateLimiter() } = {})
       });
     }
 
+    if (!isPlainObject(req.body) || hasNonStringField(req.body, ["name", "email", "password", "setupToken"])) {
+      return res.status(400).json({ error: "Dados de cadastro inválidos.", code: "INVALID_INPUT" });
+    }
     const name = String(req.body?.name || "").trim().slice(0, 120);
     const email = String(req.body?.email || "").trim().toLowerCase().slice(0, 160);
     const password = String(req.body?.password || "");
@@ -817,7 +827,10 @@ export function createAuthRouter(db, { rateLimiter = createRateLimiter() } = {})
   });
 
   router.post("/login", async (req, res) => {
-    const ip = getClientIp(req);
+    const ip = getRateLimitIpKey(req);
+    if (!isPlainObject(req.body) || hasNonStringField(req.body, ["email", "password", "totpCode"])) {
+      return res.status(400).json({ error: "Dados de login inválidos.", code: "INVALID_INPUT" });
+    }
     const email = String(req.body?.email || "").trim().toLowerCase().slice(0, 160);
     const password = String(req.body?.password || "").slice(0, 256);
     const ipKey = `login-ip:${ip}`;
@@ -918,7 +931,7 @@ export function createAuthRouter(db, { rateLimiter = createRateLimiter() } = {})
       });
     }
 
-    const ip = getClientIp(req);
+    const ip = getRateLimitIpKey(req);
     const rateKey = `demo:${ip}`;
     const gate = rateLimiter.check(rateKey);
     if (!gate.allowed) return tooMany(res, gate.retryAfterSec);
@@ -958,6 +971,9 @@ export function createAuthRouter(db, { rateLimiter = createRateLimiter() } = {})
     const session = getSessionUser(db, req);
     if (!session) {
       return res.status(401).json({ error: "Faca login para continuar.", code: "UNAUTHORIZED" });
+    }
+    if (!isPlainObject(req.body) || hasNonStringField(req.body, ["currentPassword", "newPassword"])) {
+      return res.status(400).json({ error: "Dados inválidos.", code: "INVALID_INPUT" });
     }
     const current = String(req.body?.currentPassword || "").slice(0, 256);
     const next = String(req.body?.newPassword || "");
@@ -1036,11 +1052,12 @@ export function createAuthRouter(db, { rateLimiter = createRateLimiter() } = {})
     if (!session || session.locked) {
       return res.status(401).json({ error: "Faça login para continuar.", code: "UNAUTHORIZED" });
     }
-    const row = db.prepare("SELECT id, email, totp_enabled FROM users WHERE id = ?").get(session.user.id);
+    const row = db.prepare("SELECT id, email, totp_enabled, totp_secret_enc FROM users WHERE id = ?").get(session.user.id);
     if (!row) return res.status(404).json({ error: "Usuário não encontrado.", code: "NOT_FOUND" });
-    if (row.totp_enabled) {
-      return res.status(409).json({ error: "O 2FA já está ativo nesta conta. Desative antes de reconfigurar.", code: "TOTP_ALREADY_ENABLED" });
-    }
+    transition("totp", getTotpState(row), "setup", {
+      message: "O 2FA já está ativo nesta conta. Desative antes de reconfigurar.",
+      code: "TOTP_ALREADY_ENABLED",
+    });
     const secret = generateTotpSecret();
     const encrypted = encryptSecret(secret);
     db.prepare("UPDATE users SET totp_secret_enc = ?, totp_enabled = 0, totp_last_step = NULL WHERE id = ?").run(encrypted, row.id);
@@ -1063,9 +1080,10 @@ export function createAuthRouter(db, { rateLimiter = createRateLimiter() } = {})
     if (!row || !row.totp_secret_enc) {
       return res.status(400).json({ error: "Inicie a configuração do 2FA primeiro.", code: "TOTP_NOT_INITIALIZED" });
     }
-    if (row.totp_enabled) {
-      return res.status(409).json({ error: "O 2FA já está ativo nesta conta.", code: "TOTP_ALREADY_ENABLED" });
-    }
+    transition("totp", getTotpState(row), "enable", {
+      message: "O 2FA já está ativo nesta conta.",
+      code: "TOTP_ALREADY_ENABLED",
+    });
     const secret = decryptSecret(row.totp_secret_enc);
     const check = secret ? verifyTotpCode(secret, code) : { valid: false };
     if (!check.valid) {
@@ -1099,9 +1117,11 @@ export function createAuthRouter(db, { rateLimiter = createRateLimiter() } = {})
     if (!gate.allowed) return tooMany(res, gate.retryAfterSec);
 
     const row = db.prepare("SELECT * FROM users WHERE id = ?").get(session.user.id);
-    if (!row || !row.totp_enabled) {
-      return res.status(400).json({ error: "O 2FA não está ativo nesta conta.", code: "TOTP_NOT_ENABLED" });
-    }
+    if (!row) return res.status(404).json({ error: "Usuário não encontrado.", code: "NOT_FOUND" });
+    transition("totp", getTotpState(row), "disable", {
+      message: "O 2FA não está ativo nesta conta.",
+      code: "TOTP_NOT_ENABLED",
+    });
     const pwdOk = await verifyPasswordAsync(currentPassword, row.password_hash);
     if (!pwdOk) {
       accountLimiter.hit(accountKey);
@@ -1138,6 +1158,10 @@ export function createAuthRouter(db, { rateLimiter = createRateLimiter() } = {})
     if (!session) {
       return res.status(401).json({ error: "Sessão não encontrada.", code: "UNAUTHORIZED" });
     }
+    transition("session", getSessionState(session), "lock", {
+      message: "A sessão já está bloqueada.",
+      code: "ALREADY_LOCKED",
+    });
     const nowIso = new Date().toISOString();
     const reason = String(req.body?.reason || "manual").slice(0, 40);
     db.prepare("UPDATE sessions SET locked_at = ? WHERE id = ?").run(nowIso, session.sessionId);
@@ -1150,6 +1174,10 @@ export function createAuthRouter(db, { rateLimiter = createRateLimiter() } = {})
     if (!session) {
       return res.status(401).json({ error: "Sessão expirada. Faça login novamente.", code: "UNAUTHORIZED" });
     }
+    transition("session", getSessionState(session), "unlock", {
+      message: "A sessão não está bloqueada.",
+      code: "NOT_LOCKED",
+    });
     const password = String(req.body?.password || "").slice(0, 256);
     const totpCode = String(req.body?.totpCode || "").trim();
     const accountKey = `login-acct:${String(session.user.email).toLowerCase()}`;
