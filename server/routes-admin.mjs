@@ -3756,8 +3756,11 @@ export function createAdminRouter(db) {
       signerRegistry,
     });
     let sha256 = nodeCrypto.createHash("sha256").update(canonical).digest("hex");
-    const rawCode = nodeCrypto.randomBytes(4).toString("hex").toUpperCase();
-    const verifyCode = `PLS-${rawCode.slice(0, 4)}-${rawCode.slice(4, 8)}`;
+    // 20 caracteres Base32 sem ambiguidade (100 bits >= 96 bits), digitáveis em grupos de 5.
+    const VERIFY_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    const rndBytes = nodeCrypto.randomBytes(20);
+    const rawCode = Array.from(rndBytes, (b) => VERIFY_ALPHABET[b & 31]).join("");
+    const verifyCode = `PLS-${rawCode.slice(0, 5)}-${rawCode.slice(5, 10)}-${rawCode.slice(10, 15)}-${rawCode.slice(15, 20)}`;
     const docId = makeId("doc");
 
     let icpStatus = "pendente_icp_brasil";
@@ -4347,7 +4350,7 @@ export function createAdminRouter(db) {
         : addDaysToDateStr(getSaoPauloTodayDateStr(), validDays);
 
       const proposalId = makeId("prop");
-      const token = `prop_${makeToken(10)}`;
+      const token = `prop_${makeToken(12)}`;
       const nowIso = new Date().toISOString();
 
       let pixTxid = "";
