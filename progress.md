@@ -9,7 +9,7 @@ Plano: `docs/PLANO.md`. Estado dos checks: `tests.json`.
 | 2. Fundação (dependências Node 26 LTS, suíte paralela, CI, E2E) | feito (typecheck 0,85s; build 0,88s; unit 60/60 em 18,4s; E2E 31/31) | #2 |
 | 3a. Segurança (28 vetores) | feito (71/71 unit; 31/31 E2E; `docs/seguranca-triagem.md`) | #3 |
 | 3b. Bytes e latência (hillclimb) | em andamento | — |
-| 3c. Máquinas de estado, TLA+, propriedades | em andamento | — |
+| 3c. Máquinas de estado, TLA+, propriedades | feito (13 máquinas em `server/estados.mjs`; 3 TLA+ `everystate`; `fast-check`; 82/82 unit; 31/31 E2E) | #4 |
 | 3d. Interface e layout shift | em andamento | — |
 | 4. Integração, poda, revisão, gate, docs, versão, merge, tag | pendente | — |
 
@@ -20,3 +20,4 @@ Plano: `docs/PLANO.md`. Estado dos checks: `tests.json`.
 - 2026-12-10 11:30 — PR #1 integrado. E2E no Chrome real (`tests/e2e`, desktop + Pixel 7): 31/31. Bug do upstream corrigido: o Pix do sinal sumia logo após agendar pelo site (efeito de reinício dependia de `services`/`professionals`). Campos SOAP ganharam rótulo.
 - 2026-12-10 14:31 — PR #2 integrado. Node 26 LTS, TypeScript 7.0.2 (`typecheck` 0,85s), Vite 8.4.1 (`build` 0,88s), Express 5.3.0, Baileys 7.0.1, Lucide 1.87.0; `scripts/run-tests.mjs` substituído por 18 arquivos `tests/unit/*.test.mjs` em paralelo (`npm test` 60/60 em 18,4s); CI `.github/workflows/ci.yml`; `res.sendFile` com `root` explícito para worktrees; E2E 31/31.
 - 2026-12-10 14:52 — PR #3 integrado. Endurecimento dos 28 vetores de segurança (`docs/seguranca-triagem.md`): agrupamento IPv6 `/64` e teto por clínica, limite de 404 em tokens públicos e entropia >= 96 bits, SPA fallback (404 em extensões e `%` malformado), `sandbox` + `nosniff` em arquivos servidos, rejeição 400 para type confusion JSON, cota de disco por clínica na mídia WhatsApp e isolamento por `clinic_id` na IA. Unit 71/71; E2E 31/31.
+- 2026-12-10 14:59 — PR #4 integrado. `server/estados.mjs` (13 máquinas explícitas com HTTP 409), transações `BEGIN IMMEDIATE` contra double-booking e dupla criação de Pix/ativação de contrato, 3 modelos TLA+ em `spec/` (`Agenda`, `Pagamento`, `Contratos` + `*Broken.cfg` código 12 no `everystate`), `fast-check` (`tests/unit/estados-*.test.mjs`, `propriedades-dominio.test.mjs`) e `docs/estados.md`. Unit 82/82; E2E 31/31.

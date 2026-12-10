@@ -1,13 +1,19 @@
 {
-  "updatedAt": "2026-12-10T14:53:00Z",
-  "revision": "3ee8470",
+  "updatedAt": "2026-12-10T14:59:30Z",
+  "revision": "47433bc",
   "checks": {
     "unit": {
       "command": "npm test",
       "status": "pass",
-      "passed": 71,
+      "passed": 82,
       "failed": 0,
-      "note": "node:test paralelo + 11 testes dos 28 vetores de segurança"
+      "note": "node:test paralelo + segurança + estados + fast-check"
+    },
+    "spec": {
+      "command": "npm run spec",
+      "status": "pass",
+      "models": ["Agenda", "Pagamento", "Contratos"],
+      "brokenExitCode": 12
     },
     "typecheck": {
       "command": "npm run typecheck",
@@ -22,7 +28,7 @@
       "status": "pass",
       "passed": 31,
       "failed": 0,
-      "seconds": 37.0
+      "seconds": 29.0
     }
   }
 }
