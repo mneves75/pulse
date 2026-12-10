@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import React, { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   CircleExclamationPoint,
   ArrowLeft,
@@ -43,7 +43,11 @@ import {
 } from "../lib/api";
 import { navigate } from "../lib/router";
 import { accessesOf } from "../lib/spaces";
-import { PatientDrawer360 } from "../components/PatientDrawer360";
+import { formatPhoneBr } from "../lib/phone";
+
+const PatientDrawer360 = lazy(() =>
+  import("../components/PatientDrawer360").then((m) => ({ default: m.PatientDrawer360 })),
+);
 import {
   SECTOR_SUGGESTIONS,
   SectorBanner,
@@ -72,18 +76,6 @@ interface PatientOption {
   id: string;
   name: string;
   phone: string;
-}
-
-export function formatPhoneBr(digits: string): string {
-  const d = String(digits || "").replace(/\D/g, "");
-  if (d.startsWith("55") && (d.length === 12 || d.length === 13)) {
-    const ddd = d.slice(2, 4);
-    const rest = d.slice(4);
-    return rest.length === 9
-      ? `+55 (${ddd}) ${rest.slice(0, 5)}-${rest.slice(5)}`
-      : `+55 (${ddd}) ${rest.slice(0, 4)}-${rest.slice(4)}`;
-  }
-  return d ? `+${d}` : "";
 }
 
 function horaCurta(iso: string | null): string {
@@ -1391,7 +1383,11 @@ export const AdminConversas: React.FC<{ context: AdminContextResponse }> = ({ co
         </section>
       </div>
 
-      <PatientDrawer360 patientId={fichaId} context={context} onClose={() => setFichaId(null)} onChanged={() => void loadList()} />
+      {fichaId && (
+        <Suspense fallback={null}>
+          <PatientDrawer360 patientId={fichaId} context={context} onClose={() => setFichaId(null)} onChanged={() => void loadList()} />
+        </Suspense>
+      )}
 
       {showAgents && team && (
         <AgentManagerModal

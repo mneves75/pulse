@@ -1,6 +1,6 @@
 import { FormaPagamento } from "../components/FormaPagamento";
 import { AssistenteIa } from "../components/AssistenteIa";
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useState } from "react";
 import {
   BellRing,
   CalendarPlus,
@@ -36,8 +36,11 @@ import { navigate, useRoute } from "../lib/router";
 import { nomeDaForma } from "../lib/pagamento";
 import { SPACES, canSeeClinical, type Access } from "../lib/spaces";
 import { ClinicStat } from "../components/ClinicStat";
-import { PatientDrawer360 } from "../components/PatientDrawer360";
 import { EXAME_STATUS_LABEL } from "../components/ExamesPanel";
+
+const PatientDrawer360 = lazy(() =>
+  import("../components/PatientDrawer360").then((m) => ({ default: m.PatientDrawer360 })),
+);
 
 type Filtro = "clinica" | "agendados" | "atendidos" | "todos";
 
@@ -229,17 +232,19 @@ export const AdminAtendimentos: React.FC<{
     }
     return (
       <div className="page at-page at-page-atend">
-        <PatientDrawer360
-          asPage
-          patientId={item.patient.id}
-          context={context}
-          onClose={voltar}
-          onChanged={() => void load()}
-          atendimento={{
-            appointmentId: item.id,
-            onFinished: () => setToast("Atendimento finalizado. A recepção já recebeu o desfecho."),
-          }}
-        />
+        <Suspense fallback={<div className="panel" style={{ padding: 28 }}><p className="panel-title">Carregando prontuário...</p></div>}>
+          <PatientDrawer360
+            asPage
+            patientId={item.patient.id}
+            context={context}
+            onClose={voltar}
+            onChanged={() => void load()}
+            atendimento={{
+              appointmentId: item.id,
+              onFinished: () => setToast("Atendimento finalizado. A recepção já recebeu o desfecho."),
+            }}
+          />
+        </Suspense>
         <AssistenteIa appointmentId={item.id} />
         {toast && (
           <div className="at-toast" role="status">
@@ -635,13 +640,15 @@ export const AdminAtendimentos: React.FC<{
       )}
 
       {drawer && (
-        <PatientDrawer360
-          patientId={drawer.patientId}
-          context={context}
-          onClose={() => setDrawer(null)}
-          onChanged={() => void load()}
-          atendimento={drawer.appointmentId ? { appointmentId: drawer.appointmentId, onFinished: () => setToast("Atendimento finalizado. A recepção já recebeu o desfecho.") } : null}
-        />
+        <Suspense fallback={null}>
+          <PatientDrawer360
+            patientId={drawer.patientId}
+            context={context}
+            onClose={() => setDrawer(null)}
+            onChanged={() => void load()}
+            atendimento={drawer.appointmentId ? { appointmentId: drawer.appointmentId, onFinished: () => setToast("Atendimento finalizado. A recepção já recebeu o desfecho.") } : null}
+          />
+        </Suspense>
       )}
     </div>
   );

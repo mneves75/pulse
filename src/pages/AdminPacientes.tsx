@@ -1,5 +1,5 @@
 import { Paginacao, usePaginacao } from "../components/Paginacao";
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useState } from "react";
 import { Download, LoaderCircle, MessageCircle, Search, UserRound } from "lucide-react";
 import {
   api,
@@ -12,9 +12,12 @@ import {
 import { navigate } from "../lib/router";
 import { ClinicStat, type ClinicTone } from "../components/ClinicStat";
 import type { ClinicIconName } from "../lib/clinic-icons";
-import { PatientDrawer360 } from "../components/PatientDrawer360";
-import { formatPhoneBr } from "./AdminConversas";
+import { formatPhoneBr } from "../lib/phone";
 import "../styles/whatsapp.css";
+
+const PatientDrawer360 = lazy(() =>
+  import("../components/PatientDrawer360").then((m) => ({ default: m.PatientDrawer360 })),
+);
 
 type Segment = "todos" | "leads" | "recorrentes" | "em_risco" | "novos" | "whatsapp";
 type SortKey = "recentes" | "nome" | "ultima_visita" | "valor" | "ultima_mensagem";
@@ -358,18 +361,22 @@ export const AdminPacientes: React.FC<{ context: AdminContextResponse; onRefresh
         />
       )}
 
-      <PatientDrawer360
-        patientId={openId}
-        context={context}
-        onClose={() => {
-          setOpenId(null);
-          if (initialOpenId) navigate("/admin/pacientes", { replace: true });
-        }}
-        onChanged={() => {
-          void load();
-          onRefreshContext?.();
-        }}
-      />
+      {openId && (
+        <Suspense fallback={null}>
+          <PatientDrawer360
+            patientId={openId}
+            context={context}
+            onClose={() => {
+              setOpenId(null);
+              if (initialOpenId) navigate("/admin/pacientes", { replace: true });
+            }}
+            onChanged={() => {
+              void load();
+              onRefreshContext?.();
+            }}
+          />
+        </Suspense>
+      )}
     </div>
   );
 };

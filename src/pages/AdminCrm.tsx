@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useState } from "react";
 import {
   TriangleExclamationPoint,
   ChevronLeft,
@@ -16,7 +16,10 @@ import {
   formatDateBr,
   type AdminContextResponse,
 } from "../lib/api";
-import { PatientDrawer360 } from "../components/PatientDrawer360";
+
+const PatientDrawer360 = lazy(() =>
+  import("../components/PatientDrawer360").then((m) => ({ default: m.PatientDrawer360 })),
+);
 
 interface CrmStage {
   key: string;
@@ -450,15 +453,19 @@ export const AdminCrm: React.FC<{
         </div>
       )}
 
-      <PatientDrawer360
-        patientId={selectedPatientId}
-        context={context}
-        onClose={() => setSelectedPatientId(null)}
-        onChanged={() => {
-          loadPatients();
-          onRefreshContext?.();
-        }}
-      />
+      {selectedPatientId && (
+        <Suspense fallback={null}>
+          <PatientDrawer360
+            patientId={selectedPatientId}
+            context={context}
+            onClose={() => setSelectedPatientId(null)}
+            onChanged={() => {
+              loadPatients();
+              onRefreshContext?.();
+            }}
+          />
+        </Suspense>
+      )}
     </div>
   );
 };
