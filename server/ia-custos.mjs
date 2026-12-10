@@ -103,7 +103,7 @@ export function gastoDoMesCents(db, clinicId, dolar = DOLAR_PADRAO) {
   return Math.round((r.u / 1_000_000) * dolar * 100);
 }
 
-const NOME_USO = { whatsapp: "Atendimento no WhatsApp", medico: "Assistente do médico", teste: "Testes de conexão" };
+const NOME_USO = { whatsapp: "Atendimento no WhatsApp", medico: "Assistente do dentista", teste: "Testes de conexão" };
 
 /** Resumo para o Financeiro e para a tela de IA. */
 export function resumoGastosIa(db, clinicId, { dolar = DOLAR_PADRAO, tetoCents = 0 } = {}) {

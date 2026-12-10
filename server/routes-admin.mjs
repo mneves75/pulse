@@ -1,10 +1,6 @@
 import nodeCrypto from "node:crypto";
 import { audit, origemDoPainel, verifyAuditChain } from "./security.mjs";
 import express from "express";
-import fs from "node:fs";
-import path from "node:path";
-import { DatabaseSync } from "node:sqlite";
-import { fileURLToPath } from "node:url";
 import { createActiveClinicMiddleware, createRequireAuth, hasClinicalAccess, listClinicsForUser } from "./auth.mjs";
 import { CLINICAL_PATIENT_BODY_FIELDS } from "./fila.mjs";
 import {
@@ -20,11 +16,8 @@ import {
   toSaoPauloIso,
 } from "./routes-public.mjs";
 import { dispatchWebhookEvent } from "./webhooks.mjs";
-import { openSusDatabase, resolveSusDbPath, validateAntiGlosa } from "./datasus.mjs";
-import { countClinicSusAlerts } from "./sus-clinica.mjs";
 import { touchProblemFromNote } from "./problemas.mjs";
-import { contratoPadraoDoPaciente, ensurePrefeiturasSchema } from "./prefeituras.mjs";
-import { normalizeCns } from "./cns.mjs";
+import { ESPECIALIDADE_PADRAO } from "./especialidades-odonto.mjs";
 import { decryptSecret, encryptSecret } from "./secrets.mjs";
 import {
   IcpError,
@@ -40,11 +33,6 @@ import {
   evaluateControlledPrescription,
   searchDcbCatalog,
 } from "./dcb.mjs";
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const DATA_DIR = path.resolve(__dirname, "..", "data");
-const DEFAULT_SUS_DB_PATH = path.join(DATA_DIR, "sus.sqlite");
-const DATASUS_PACKAGES_DIR = path.join(DATA_DIR, "datasus");
 
 export const PATIENT_STAGES = [
   { key: "lead_site", label: "Lead do Site", order: 0 },
@@ -171,28 +159,6 @@ function sanitizePrescriptionItems(raw) {
     .slice(0, 30);
 }
 
-const BODY_MARK_KINDS = new Set(["dor", "lesao", "procedimento", "observacao"]);
-
-/** Marcas do mapa corporal: regiao do corpo + tipo + intensidade (0-10, so para dor). */
-function sanitizeBodyMarks(raw) {
-  if (!Array.isArray(raw)) return [];
-  return raw
-    .map((m) => {
-      const intensity = Number(m?.intensity);
-      return {
-        // Região: id do desenho ("ombro_d") ou da peça do corpo 3D ("long_head_of_left_biceps_brachii").
-        region: String(m?.region || "").toLowerCase().replace(/[^a-z0-9_]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 80),
-        label: String(m?.label || "").trim().slice(0, 90),
-        view: m?.view === "back" ? "back" : "front",
-        kind: BODY_MARK_KINDS.has(m?.kind) ? m.kind : "observacao",
-        intensity: m?.kind === "dor" && Number.isFinite(intensity) ? Math.max(0, Math.min(10, Math.round(intensity))) : null,
-        note: String(m?.note || "").trim().slice(0, 240),
-      };
-    })
-    .filter((m) => m.region.length >= 2 && m.label)
-    .slice(0, 30);
-}
-
 function isRestrictedToOwnProfessional(req) {
   if (req.clinic?.professional_scope !== "own") return false;
   if (!req.professionalId) return false;
@@ -224,32 +190,12 @@ function professionalCanAccessPatient(db, clinicId, professionalId, patientId) {
   return Boolean(hasNote);
 }
 
-function validateNoteSigtapCbo(sigtapCode, professional) {
-  if (!sigtapCode) return null;
-  if (!professional?.cbo_code) {
-    return { status: 422, body: { error: "Vincule um profissional autenticado com CBO antes de registrar procedimento SIGTAP.", code: "PROFESSIONAL_CBO_REQUIRED" } };
-  }
-  try {
-    const report = validateAntiGlosa(openSusDatabase(), { codigo: sigtapCode, cbo: professional.cbo_code });
-    const failure = (report.checks || []).find((check) =>
-      check.status === "fail" && ["CBO_INCOMPATIVEL", "CBO_OBRIGATORIO"].includes(check.code),
-    );
-    if (failure) {
-      return { status: 422, body: { error: failure.message, code: "CBO_PROCEDURE_MISMATCH", details: failure.suggestion || null } };
-    }
-  } catch {
-    return { status: 503, body: { error: "Não foi possível verificar as regras SIGTAP/CBO agora. Tente novamente após sincronizar a base SUS.", code: "SUS_RULES_UNAVAILABLE" } };
-  }
-  return null;
-}
-
 function formatClinicBrief(clinic) {
   if (!clinic) return null;
   return {
     id: clinic.id,
     slug: clinic.slug,
     name: clinic.name,
-    cnes: clinic.cnes || "",
     cnpj: clinic.cnpj || "",
     professionalScope: clinic.professional_scope === "own" ? "own" : "clinic",
     clinicalIdleTimeoutMin: Number(clinic.clinical_idle_timeout_min ?? 15),
@@ -274,36 +220,14 @@ function formatClinicBrief(clinic) {
   };
 }
 
-const SPECIALTY_KEYS = new Set(["geral", "cardiologia", "odontologia", "fisioterapia"]);
-
-function sanitizeSpecialtyKey(raw) {
-  const v = String(raw || "").trim().toLowerCase();
-  return SPECIALTY_KEYS.has(v) ? v : "geral";
-}
-
-const VALID_RACE_COLORS = new Set(["01", "02", "03", "04", "05", "99"]);
 const VALID_UFS = new Set([
   "AC", "AL", "AP", "AM", "BA", "CE", "DF", "ES", "GO", "MA", "MT", "MS",
   "MG", "PA", "PB", "PR", "PE", "PI", "RJ", "RN", "RS", "RO", "RR", "SC", "SP", "SE", "TO",
 ]);
 
-function sanitizeRaceColor(raw) {
-  const v = String(raw || "").trim();
-  return VALID_RACE_COLORS.has(v) ? v : "";
-}
-
-function sanitizeNationality(raw) {
-  const d = String(raw || "").replace(/\D/g, "").slice(0, 3);
-  if (d.length === 3) return d;
-  const txt = String(raw || "").trim().toLowerCase();
-  if (txt.includes("natural")) return "020";
-  if (txt.includes("estrangeir")) return "030";
-  return "010";
-}
-
 function sanitizeAddress(raw) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
-    return { cep: "", street: "", number: "", complement: "", neighborhood: "", city: "", cityIbge: "", state: "" };
+    return { cep: "", street: "", number: "", complement: "", neighborhood: "", city: "", state: "" };
   }
   const st = String(raw.state || "").trim().toUpperCase().slice(0, 2);
   return {
@@ -313,7 +237,6 @@ function sanitizeAddress(raw) {
     complement: String(raw.complement || "").trim().slice(0, 80),
     neighborhood: String(raw.neighborhood || "").trim().slice(0, 100),
     city: String(raw.city || "").trim().slice(0, 100),
-    cityIbge: String(raw.cityIbge || "").replace(/\D/g, "").slice(0, 7),
     state: VALID_UFS.has(st) ? st : "",
   };
 }
@@ -359,8 +282,7 @@ function formatProfessional(prof) {
     clinicId: prof.clinic_id,
     name: prof.name,
     role: prof.role,
-    specialtyKey: prof.specialty_key || "",
-    cboCode: prof.cbo_code || "",
+    specialtyKey: prof.specialty_key || ESPECIALIDADE_PADRAO,
     registry: prof.registry,
     bio: prof.bio,
     avatarUrl: prof.avatar_url,
@@ -441,13 +363,7 @@ function formatClinicalNote(row) {
     content: row.content,
     cidCode: row.cid_code || "",
     cidLabel: row.cid_label || "",
-    ciap2Code: row.ciap2_code || "",
-    ciap2Label: row.ciap2_label || "",
-    sigtapCode: row.sigtap_code || "",
-    sigtapLabel: row.sigtap_label || "",
     prescription: safeJsonParse(row.prescription_json, []),
-    bodyMarks: safeJsonParse(row.body_marks_json, []),
-    specialtyKey: sanitizeSpecialtyKey(row.specialty_key),
     specialtyData: safeJsonParse(row.specialty_data_json, {}),
     // Registros antigos foram gravados como "signed" sem assinatura criptográfica.
     // Na API, "finalized" significa imutável no prontuário; assinatura digital
@@ -543,7 +459,6 @@ function formatAppointmentRow(row, baseOrigin = "", clinicName = "") {
     professionalId: row.professional_id,
     serviceId: row.service_id || null,
     contractId: row.contract_id || null,
-    susAutorizacao: row.sus_autorizacao || "",
     kind: row.kind,
     title: row.title,
     startsAt: row.starts_at,
@@ -571,8 +486,6 @@ function formatAppointmentRow(row, baseOrigin = "", clinicName = "") {
     calledAt: row.called_at || null,
     calledRoom: row.called_room || "",
     chiefComplaint: row.chief_complaint || "",
-    risk: row.risk || "",
-    escuta: safeJsonParse(row.escuta_json || "{}", {}),
     desfecho: safeJsonParse(row.desfecho_json || "{}", {}),
     startedAt: row.started_at || null,
     finishedAt: row.finished_at || null,
@@ -691,204 +604,6 @@ function findAppointmentConflict(
   return { conflict: null };
 }
 
-function readSusOverviewSummary() {
-  let localPackages = [];
-  try {
-    if (fs.existsSync(DATASUS_PACKAGES_DIR)) {
-      localPackages = fs
-        .readdirSync(DATASUS_PACKAGES_DIR)
-        .filter((f) => /^BDSIA\d{6}[a-z0-9]*\.exe$/i.test(f))
-        .sort()
-        .reverse();
-    }
-  } catch {
-    localPackages = [];
-  }
-
-  const susDbPath = process.env.PULSO_SUS_DB_PATH || DEFAULT_SUS_DB_PATH;
-  if (!fs.existsSync(susDbPath)) {
-    return {
-      indexed: false,
-      latestCompetencia: null,
-      previousCompetencia: null,
-      totalProcedimentos: 0,
-      newCount: 0,
-      revokedCount: 0,
-      priceChangesCount: 0,
-      localPackagesCount: localPackages.length,
-      localPackages,
-      syncedAt: null,
-      highlights: [],
-      statusNote:
-        localPackages.length > 0
-          ? `${localPackages.length} pacote(s) oficial(is) BDSIA prontos em data/datasus/ para indexacao.`
-          : "Nenhuma base DATASUS indexada ainda. Sincronize em Radar SUS & Prefeituras.",
-    };
-  }
-
-  let susDb = null;
-  try {
-    susDb = new DatabaseSync(susDbPath, { readOnly: true });
-    const tables = new Set(
-      susDb
-        .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
-        .all()
-        .map((r) => r.name),
-    );
-    if (!tables.has("sus_procedimentos")) {
-      return {
-        indexed: false,
-        latestCompetencia: null,
-        previousCompetencia: null,
-        totalProcedimentos: 0,
-        newCount: 0,
-        revokedCount: 0,
-        priceChangesCount: 0,
-        localPackagesCount: localPackages.length,
-        localPackages,
-        syncedAt: null,
-        highlights: [],
-        statusNote: "Base DATASUS inicializada, aguardando primeira carga.",
-      };
-    }
-
-    const comps = susDb
-      .prepare("SELECT DISTINCT competencia FROM sus_procedimentos ORDER BY competencia DESC LIMIT 2")
-      .all()
-      .map((r) => r.competencia);
-
-    const latest = comps[0] || null;
-    const prev = comps[1] || null;
-    const totalProcedimentos = latest
-      ? susDb
-          .prepare("SELECT COUNT(*) AS total FROM sus_procedimentos WHERE competencia = ?")
-          .get(latest)?.total || 0
-      : 0;
-
-    let newCount = 0;
-    let revokedCount = 0;
-    let priceChangesCount = 0;
-    let highlights = [];
-
-    if (latest && prev) {
-      newCount =
-        susDb
-          .prepare(`
-            SELECT COUNT(*) AS total
-            FROM sus_procedimentos n
-            LEFT JOIN sus_procedimentos o
-              ON o.codigo = n.codigo AND o.competencia = ?
-            WHERE n.competencia = ? AND o.codigo IS NULL
-          `)
-          .get(prev, latest)?.total || 0;
-
-      revokedCount =
-        susDb
-          .prepare(`
-            SELECT COUNT(*) AS total
-            FROM sus_procedimentos o
-            LEFT JOIN sus_procedimentos n
-              ON n.codigo = o.codigo AND n.competencia = ?
-            WHERE o.competencia = ? AND n.codigo IS NULL
-          `)
-          .get(latest, prev)?.total || 0;
-
-      const priceRows = susDb
-        .prepare(`
-          SELECT
-            n.codigo,
-            n.descricao,
-            o.valor_amb_cents AS old_cents,
-            n.valor_amb_cents AS new_cents,
-            (n.valor_amb_cents - o.valor_amb_cents) AS diff_cents
-          FROM sus_procedimentos n
-          JOIN sus_procedimentos o
-            ON o.codigo = n.codigo AND o.competencia = ?
-          WHERE n.competencia = ?
-            AND n.valor_amb_cents != o.valor_amb_cents
-          ORDER BY ABS(n.valor_amb_cents - o.valor_amb_cents) DESC
-          LIMIT 5
-        `)
-        .all(prev, latest);
-
-      priceChangesCount =
-        susDb
-          .prepare(`
-            SELECT COUNT(*) AS total
-            FROM sus_procedimentos n
-            JOIN sus_procedimentos o
-              ON o.codigo = n.codigo AND o.competencia = ?
-            WHERE n.competencia = ?
-              AND n.valor_amb_cents != o.valor_amb_cents
-          `)
-          .get(prev, latest)?.total || 0;
-
-      highlights = priceRows.map((r) => ({
-        codigo: r.codigo,
-        descricao: r.descricao,
-        oldCents: r.old_cents,
-        newCents: r.new_cents,
-        diffCents: r.diff_cents,
-      }));
-    }
-
-    let syncedAt = null;
-    if (tables.has("sus_packages")) {
-      const pkg = susDb
-        .prepare("SELECT imported_at FROM sus_packages ORDER BY imported_at DESC LIMIT 1")
-        .get();
-      syncedAt = pkg?.imported_at || null;
-    }
-
-    let municipiosCount = 0;
-    if (tables.has("sus_municipios")) {
-      municipiosCount =
-        susDb.prepare("SELECT COUNT(*) AS total FROM sus_municipios").get()?.total || 0;
-    }
-
-    return {
-      indexed: Boolean(latest),
-      latestCompetencia: latest,
-      previousCompetencia: prev,
-      totalProcedimentos,
-      newCount,
-      revokedCount,
-      priceChangesCount,
-      municipiosCount,
-      localPackagesCount: localPackages.length,
-      localPackages,
-      syncedAt,
-      highlights,
-      statusNote: latest
-        ? `Competencia ${latest} ativa (${totalProcedimentos} procedimentos SIGTAP).`
-        : "Base DATASUS sem competencias carregadas.",
-    };
-  } catch {
-    return {
-      indexed: false,
-      latestCompetencia: null,
-      previousCompetencia: null,
-      totalProcedimentos: 0,
-      newCount: 0,
-      revokedCount: 0,
-      priceChangesCount: 0,
-      localPackagesCount: localPackages.length,
-      localPackages,
-      syncedAt: null,
-      highlights: [],
-      statusNote: "Nao foi possivel ler a base DATASUS agora.",
-    };
-  } finally {
-    if (susDb) {
-      try {
-        susDb.close();
-      } catch {
-        // ignora
-      }
-    }
-  }
-}
-
 export function createAdminRouter(db) {
   const router = express.Router();
   const requireAuth = createRequireAuth(db);
@@ -929,7 +644,7 @@ export function createAdminRouter(db) {
   /**
    * GET /api/admin/overview
    * Raio-X: caixa garantido, dinheiro em risco, no-show evitado,
-   * serie real de 14 dias, funil CRM, fila de acao imediata e resumo SUS.
+   * serie real de 14 dias, funil CRM e fila de acao imediata.
    */
   router.get("/overview", (req, res) => {
     const clinic = req.clinic;
@@ -1401,9 +1116,6 @@ export function createAdminRouter(db) {
       series14d,
       funnel,
       immediateActions: immediateActions.slice(0, 12),
-      susSummary: readSusOverviewSummary(),
-      // Selo do Radar SUS: só o que pede ação nos serviços e contratos desta clínica.
-      susClinicAlerts: fs.existsSync(resolveSusDbPath()) ? countClinicSusAlerts(db, openSusDatabase(resolveSusDbPath()), clinic.id) : 0,
     });
   });
 
@@ -1810,17 +1522,17 @@ export function createAdminRouter(db) {
         nowIso,
       );
 
-      // Quem paga: o convênio escolhido ou, sem escolha, a prefeitura padrão do paciente
-      // (paciente encaminhado pela prefeitura já entra no BPA dela). A recepção troca em "Pago por".
+      // Quem paga: o convênio escolhido ou, sem escolha, o convênio padrão do paciente.
+      // A recepção troca em "Pago por".
       {
         const day = startsIso.slice(0, 10);
+        const convenioAtivo = (id) => {
+          const c = db.prepare("SELECT id, starts_on, ends_on FROM contracts WHERE id = ? AND clinic_id = ? AND kind = 'convenio' AND status = 'ativo'").get(String(id), clinic.id);
+          return c && !(c.starts_on && day < c.starts_on) && !(c.ends_on && day > c.ends_on) ? c.id : null;
+        };
         let contractId = null;
-        if (body.contractId) {
-          const c = db.prepare("SELECT id, starts_on, ends_on FROM contracts WHERE id = ? AND clinic_id = ? AND kind = 'convenio' AND status = 'ativo'").get(String(body.contractId), clinic.id);
-          if (c && !(c.starts_on && day < c.starts_on) && !(c.ends_on && day > c.ends_on)) contractId = c.id;
-        } else if (body.contractId === undefined) {
-          contractId = contratoPadraoDoPaciente(db, clinic.id, patient.id, day);
-        }
+        if (body.contractId) contractId = convenioAtivo(body.contractId);
+        else if (body.contractId === undefined && patient.contract_id) contractId = convenioAtivo(patient.contract_id);
         if (contractId) db.prepare("UPDATE appointments SET contract_id = ? WHERE id = ?").run(contractId, apptId);
       }
 
@@ -2645,23 +2357,17 @@ export function createAdminRouter(db) {
     const sexVal = ["M", "F", "O", "I"].includes(String(body.sex || "").trim().toUpperCase())
       ? String(body.sex || "").trim().toUpperCase()
       : "";
-    const cnsVal = normalizeCns(body.cns ?? "");
-    if (cnsVal === null) {
-      return res.status(400).json({ error: "Informe um CNS com 15 dígitos ou deixe o campo vazio.", code: "INVALID_CNS" });
-    }
-    const raceColorVal = sanitizeRaceColor(body.raceColor);
-    const nationalityVal = sanitizeNationality(body.nationality);
     const addressObj = sanitizeAddress(body.address);
     const emergencyObj = sanitizeEmergencyContact(body.emergencyContact);
     db.prepare(`
       INSERT INTO patients (
-        id, clinic_id, name, phone, email, cpf, cns, sex, mother_name, social_name,
-        race_color, nationality, address_json, emergency_contact_json,
+        id, clinic_id, name, phone, email, cpf, sex, mother_name, social_name,
+        address_json, emergency_contact_json,
         birth_date, stage,
         estimated_value_cents, source, utm_source, utm_campaign,
         allergies, medications, blood_type, chief_complaint,
         tags_json, stage_history_json, notes, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       patientId,
       clinic.id,
@@ -2669,12 +2375,9 @@ export function createAdminRouter(db) {
       phone,
       String(body.email || "").trim().toLowerCase().slice(0, 140),
       String(body.cpf || "").replace(/\D/g, "").slice(0, 14),
-      cnsVal,
       sexVal,
       String(body.motherName || "").trim().slice(0, 140),
       String(body.socialName || "").trim().slice(0, 140),
-      raceColorVal,
-      nationalityVal,
       JSON.stringify(addressObj),
       JSON.stringify(emergencyObj),
       String(body.birthDate || "").trim().slice(0, 20),
@@ -2713,12 +2416,9 @@ export function createAdminRouter(db) {
         phone: row.phone,
         email: row.email,
         cpf: row.cpf,
-        cns: row.cns || "",
         sex: row.sex || "",
         motherName: row.mother_name || "",
         socialName: row.social_name || "",
-        raceColor: row.race_color || "",
-        nationality: row.nationality || "010",
         address: createdAddr,
         addressLine: formatAddressOneLine(createdAddr),
         emergencyContact: createdEmerg,
@@ -2932,12 +2632,9 @@ export function createAdminRouter(db) {
         cpf: pat.cpf,
         birthDate: pat.birth_date,
         sex: pat.sex || "",
-        cns: pat.cns || "",
         contractId: pat.contract_id || null,
         motherName: pat.mother_name || "",
         socialName: pat.social_name || "",
-        raceColor: pat.race_color || "",
-        nationality: pat.nationality || "010",
         address: sanitizeAddress(safeJsonParse(pat.address_json, {})),
         addressLine: formatAddressOneLine(safeJsonParse(pat.address_json, {})),
         emergencyContact: sanitizeEmergencyContact(safeJsonParse(pat.emergency_contact_json, {})),
@@ -2996,12 +2693,11 @@ export function createAdminRouter(db) {
     if (!current) {
       return res.status(404).json({ error: "Paciente nao encontrado.", code: "NOT_FOUND" });
     }
-    // Prefeitura/convênio padrão do paciente: as consultas dele já nascem com esse "Pago por".
+    // Convênio padrão do paciente: as consultas dele já nascem com esse "Pago por".
     if (body.contractId !== undefined) {
-      ensurePrefeiturasSchema(db);
       let cid = body.contractId ? String(body.contractId) : null;
       if (cid && !db.prepare("SELECT 1 FROM contracts WHERE id = ? AND clinic_id = ? AND kind = 'convenio' AND status = 'ativo'").get(cid, clinic.id)) {
-        return res.status(400).json({ error: "Escolha um convênio ou prefeitura com contrato ativo.", code: "INVALID_PAYER" });
+        return res.status(400).json({ error: "Escolha um convênio com contrato ativo.", code: "INVALID_PAYER" });
       }
       db.prepare("UPDATE patients SET contract_id = ? WHERE id = ?").run(cid, current.id);
       current.contract_id = cid;
@@ -3050,14 +2746,8 @@ export function createAdminRouter(db) {
       body.tags !== undefined ? JSON.stringify(sanitizeTags(body.tags)) : current.tags_json;
     const nowIso = new Date().toISOString();
 
-    const nextRaceColor = body.raceColor !== undefined ? sanitizeRaceColor(body.raceColor) : (current.race_color || "");
-    const nextNationality = body.nationality !== undefined ? sanitizeNationality(body.nationality) : (current.nationality || "010");
     const nextAddressJson = body.address !== undefined ? JSON.stringify(sanitizeAddress(body.address)) : (current.address_json || "{}");
     const nextEmergencyJson = body.emergencyContact !== undefined ? JSON.stringify(sanitizeEmergencyContact(body.emergencyContact)) : (current.emergency_contact_json || "{}");
-    const nextCns = body.cns !== undefined ? normalizeCns(body.cns) : (current.cns || "");
-    if (nextCns === null) {
-      return res.status(400).json({ error: "Informe um CNS com 15 dígitos ou deixe o campo vazio.", code: "INVALID_CNS" });
-    }
 
     db.prepare(`
       UPDATE patients
@@ -3068,11 +2758,8 @@ export function createAdminRouter(db) {
         cpf = ?,
         birth_date = ?,
         sex = ?,
-        cns = ?,
         mother_name = ?,
         social_name = ?,
-        race_color = ?,
-        nationality = ?,
         address_json = ?,
         emergency_contact_json = ?,
         stage = ?,
@@ -3094,11 +2781,8 @@ export function createAdminRouter(db) {
       body.cpf !== undefined ? String(body.cpf).replace(/\D/g, "").slice(0, 14) : current.cpf,
       body.birthDate !== undefined ? String(body.birthDate).trim().slice(0, 20) : current.birth_date,
       body.sex !== undefined ? (["F", "M", "O", "I"].includes(String(body.sex).trim().toUpperCase()) ? String(body.sex).trim().toUpperCase() : "") : (current.sex || ""),
-      nextCns,
       body.motherName !== undefined ? String(body.motherName).trim().slice(0, 140) : (current.mother_name || ""),
       body.socialName !== undefined ? String(body.socialName).trim().slice(0, 140) : (current.social_name || ""),
-      nextRaceColor,
-      nextNationality,
       nextAddressJson,
       nextEmergencyJson,
       nextStage,
@@ -3131,12 +2815,9 @@ export function createAdminRouter(db) {
         cpf: updated.cpf,
         birthDate: updated.birth_date,
         sex: updated.sex || "",
-        cns: updated.cns || "",
         contractId: updated.contract_id || null,
         motherName: updated.mother_name || "",
         socialName: updated.social_name || "",
-        raceColor: updated.race_color || "",
-        nationality: updated.nationality || "010",
         address: sanitizeAddress(safeJsonParse(updated.address_json, {})),
         addressLine: formatAddressOneLine(safeJsonParse(updated.address_json, {})),
         emergencyContact: sanitizeEmergencyContact(safeJsonParse(updated.emergency_contact_json, {})),
@@ -3680,7 +3361,7 @@ export function createAdminRouter(db) {
 
   /**
    * POST /api/admin/patients/:id/notes
-   * Evolucao clinica SOAP, anamnese, receita A4 ou atestado com CID-10 e SIGTAP.
+   * Evolucao clinica SOAP com odontograma, anamnese, receita A4 ou atestado com CID-10.
    */
   router.post("/patients/:id/notes", (req, res) => {
     const clinic = req.clinic;
@@ -3700,7 +3381,7 @@ export function createAdminRouter(db) {
       return res.status(403).json({ error: "Paciente fora da sua carteira. Solicite acesso emergencial com justificativa.", code: "PROFESSIONAL_SCOPE_RESTRICTED" });
     }
     const actorProfessional = actorProfessionalId
-      ? db.prepare("SELECT id, name, registry, cbo_code FROM professionals WHERE id = ? AND clinic_id = ? LIMIT 1").get(actorProfessionalId, clinic.id)
+      ? db.prepare("SELECT id, name, registry FROM professionals WHERE id = ? AND clinic_id = ? LIMIT 1").get(actorProfessionalId, clinic.id)
       : null;
 
     const noteType = NOTE_TYPES.has(body.noteType) ? body.noteType : "evolution";
@@ -3712,17 +3393,11 @@ export function createAdminRouter(db) {
     const content = String(body.content || "").trim().slice(0, 8000);
     const cidCode = String(body.cidCode || "").trim().toUpperCase().slice(0, 16);
     const cidLabel = String(body.cidLabel || "").trim().slice(0, 200);
-    const ciap2Code = String(body.ciap2Code || "").trim().toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6);
-    const ciap2Label = String(body.ciap2Label || "").trim().slice(0, 200);
-    const sigtapCode = String(body.sigtapCode || "").replace(/\D/g, "").slice(0, 16);
-    const sigtapLabel = String(body.sigtapLabel || "").trim().slice(0, 240);
     const prescription = sanitizePrescriptionItems(body.prescription);
-    const bodyMarks = sanitizeBodyMarks(body.bodyMarks);
-    const specialtyKey = sanitizeSpecialtyKey(body.specialtyKey);
     const specialtyData = sanitizeSpecialtyData(body.specialtyData);
     const hasSpecialtyData = Object.keys(specialtyData).length > 0;
 
-    if (!title && !subjective && !objective && !assessment && !plan && !content && prescription.length === 0 && bodyMarks.length === 0 && !hasSpecialtyData) {
+    if (!title && !subjective && !objective && !assessment && !plan && !content && prescription.length === 0 && !hasSpecialtyData) {
       return res.status(400).json({
         error: "Preencha ao menos um campo clinico (SOAP, conteudo ou prescricao).",
         code: "EMPTY_NOTE",
@@ -3732,8 +3407,6 @@ export function createAdminRouter(db) {
     const professionalId = actorProfessional?.id || null;
     const signedByRegistry = "";
     const authorName = String(actorProfessional?.name || req.user?.name || "").trim().slice(0, 120);
-    const cboFailure = validateNoteSigtapCbo(sigtapCode, actorProfessional);
-    if (cboFailure) return res.status(cboFailure.status).json(cboFailure.body);
     const noteStatus = body.status === "draft" ? "draft" : "finalized";
     const encounter = clinicalEncounter(body);
 
@@ -3753,9 +3426,9 @@ export function createAdminRouter(db) {
     const finalTitle =
       title ||
       (noteType === "prescription"
-        ? "Receituario Medico"
+        ? "Receituário"
         : noteType === "certificate"
-          ? "Atestado Clinico"
+          ? "Atestado Odontológico"
           : noteType === "exam_request"
             ? "Solicitacao de Exames"
             : "Evolucao Clinica");
@@ -3764,10 +3437,10 @@ export function createAdminRouter(db) {
       INSERT INTO clinical_notes (
         id, clinic_id, patient_id, appointment_id, professional_id,
         author_name, note_type, title, subjective, objective,
-        assessment, plan, content, cid_code, cid_label, ciap2_code, ciap2_label,
-        sigtap_code, sigtap_label, prescription_json, body_marks_json, specialty_key, specialty_data_json, status, signed_at, signed_by_registry, finalized_at, finalized_by_user_id, created_at,
+        assessment, plan, content, cid_code, cid_label,
+        prescription_json, specialty_data_json, status, signed_at, signed_by_registry, finalized_at, finalized_by_user_id, created_at,
         encounter_at, encounter_modality, telemedicine_acknowledged_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       noteId,
       clinic.id,
@@ -3784,13 +3457,7 @@ export function createAdminRouter(db) {
       content,
       cidCode,
       cidLabel,
-      ciap2Code,
-      ciap2Label,
-      sigtapCode,
-      sigtapLabel,
       JSON.stringify(prescription),
-      JSON.stringify(bodyMarks),
-      specialtyKey,
       JSON.stringify(specialtyData),
       noteStatus,
       null,
@@ -4083,7 +3750,6 @@ export function createAdminRouter(db) {
       assessment: note.assessment,
       plan: note.plan,
       cidCode: note.cid_code,
-      sigtapCode: note.sigtap_code,
       prescription: note.prescription_json,
       issuedAt,
       signerName,
@@ -4263,12 +3929,6 @@ export function createAdminRouter(db) {
     }
 
     const encounter = clinicalEncounter(body, current);
-    const nextSigtapCode = body.sigtapCode !== undefined ? String(body.sigtapCode).replace(/\D/g, "").slice(0, 16) : current.sigtap_code;
-    const noteProfessional = current.professional_id
-      ? db.prepare("SELECT id, cbo_code FROM professionals WHERE id = ? AND clinic_id = ? LIMIT 1").get(current.professional_id, clinic.id)
-      : null;
-    const cboFailure = validateNoteSigtapCbo(nextSigtapCode, noteProfessional);
-    if (cboFailure) return res.status(cboFailure.status).json(cboFailure.body);
     const nextPrescriptionJson =
       body.prescription !== undefined
         ? JSON.stringify(sanitizePrescriptionItems(body.prescription))
@@ -4286,13 +3946,7 @@ export function createAdminRouter(db) {
         content = ?,
         cid_code = ?,
         cid_label = ?,
-        ciap2_code = ?,
-        ciap2_label = ?,
-        sigtap_code = ?,
-        sigtap_label = ?,
         prescription_json = ?,
-        body_marks_json = ?,
-        specialty_key = ?,
         specialty_data_json = ?,
         status = ?,
         signed_at = NULL,
@@ -4312,13 +3966,7 @@ export function createAdminRouter(db) {
       body.content !== undefined ? String(body.content).trim().slice(0, 8000) : current.content,
       body.cidCode !== undefined ? String(body.cidCode).trim().toUpperCase().slice(0, 16) : current.cid_code,
       body.cidLabel !== undefined ? String(body.cidLabel).trim().slice(0, 200) : current.cid_label,
-      body.ciap2Code !== undefined ? String(body.ciap2Code).trim().toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6) : (current.ciap2_code || ""),
-      body.ciap2Label !== undefined ? String(body.ciap2Label).trim().slice(0, 200) : (current.ciap2_label || ""),
-      nextSigtapCode,
-      body.sigtapLabel !== undefined ? String(body.sigtapLabel).trim().slice(0, 240) : current.sigtap_label,
       nextPrescriptionJson,
-      body.bodyMarks !== undefined ? JSON.stringify(sanitizeBodyMarks(body.bodyMarks)) : current.body_marks_json,
-      body.specialtyKey !== undefined ? sanitizeSpecialtyKey(body.specialtyKey) : (current.specialty_key || "geral"),
       body.specialtyData !== undefined ? JSON.stringify(sanitizeSpecialtyData(body.specialtyData)) : (current.specialty_data_json || "{}"),
       body.status === "draft" ? "draft" : "finalized",
       body.status === "draft" ? null : current.finalized_at || new Date().toISOString(),
@@ -4389,20 +4037,15 @@ export function createAdminRouter(db) {
         code: "INVALID_AMENDMENT",
       });
     }
-    // Retificação do faturamento SUS (opcional): o original não muda; o BPA usa o adendo mais novo.
-    const retSigtap = String(body.sigtapCode || "").replace(/\D/g, "");
+    // Retificação do CID (opcional): o original não muda; o adendo mais novo vale.
     const retCid = String(body.cidCode || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
-    if (retSigtap && retSigtap.length !== 10) {
-      return res.status(400).json({ error: "Procedimento SIGTAP da retificação precisa ter 10 números.", code: "INVALID_SIGTAP" });
-    }
     if (retCid && !/^[A-Z]\d{2}[0-9A-Z]?$/.test(retCid)) {
-      return res.status(400).json({ error: "CID da retificação inválido (ex.: I10, M545).", code: "INVALID_CID" });
+      return res.status(400).json({ error: "CID da retificação inválido (ex.: K02, K021).", code: "INVALID_CID" });
     }
     if (retCid && !req.professionalId) {
-      // CID é diagnóstico: só quem atende retifica. O faturamento corrige o procedimento.
-      return res.status(403).json({ error: "Só o profissional pode retificar o CID (é diagnóstico). O faturamento pode corrigir o procedimento.", code: "CID_SO_PROFISSIONAL" });
+      // CID é diagnóstico: só quem atende retifica.
+      return res.status(403).json({ error: "Só o profissional pode retificar o CID (é diagnóstico).", code: "CID_SO_PROFISSIONAL" });
     }
-    const retSigtapLabel = retSigtap ? String(body.sigtapLabel || "").trim().slice(0, 250) : "";
     const retCidLabel = retCid ? String(body.cidLabel || "").trim().slice(0, 250) : "";
     const noteId = makeId("note");
     const nowIso = new Date().toISOString();
@@ -4417,11 +4060,10 @@ export function createAdminRouter(db) {
         id, clinic_id, patient_id, appointment_id, professional_id,
         author_name, note_type, title, subjective, objective,
         assessment, plan, content, cid_code, cid_label,
-        sigtap_code, sigtap_label, prescription_json, body_marks_json,
-        specialty_key, specialty_data_json, status, signed_at, signed_by_registry,
+        prescription_json, specialty_data_json, status, signed_at, signed_by_registry,
         finalized_at, finalized_by_user_id, parent_note_id, amendment_reason, created_at,
         encounter_at, encounter_modality, telemedicine_acknowledged_at
-      ) VALUES (?, ?, ?, ?, ?, ?, 'amendment', ?, '', '', '', '', ?, ?, ?, ?, ?, '[]', '[]', ?, '{}', 'finalized', NULL, '', ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, 'amendment', ?, '', '', '', '', ?, ?, ?, '[]', '{}', 'finalized', NULL, '', ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       noteId,
       clinic.id,
@@ -4433,9 +4075,6 @@ export function createAdminRouter(db) {
       content,
       retCid,
       retCidLabel,
-      retSigtap,
-      retSigtapLabel,
-      parent.specialty_key || "geral",
       nowIso,
       req.user?.id || null,
       parent.id,
@@ -4452,7 +4091,6 @@ export function createAdminRouter(db) {
       meta: {
         parentNoteId: parent.id,
         amendmentId: noteId,
-        ...(retSigtap ? { sigtapDe: parent.sigtap_code || "", sigtapPara: retSigtap } : {}),
         ...(retCid ? { cidDe: parent.cid_code || "", cidPara: retCid } : {}),
       },
     });

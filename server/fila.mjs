@@ -1,15 +1,13 @@
 /*
- * Atendimento no espirito do PEC (e-SUS APS):
+ * Atendimento do dia:
  * - Fila do dia em cima das consultas (aguardando -> chamado -> em atendimento -> atendido / nao aguardou).
- * - Escuta inicial (sinais vitais + classificacao de risco), opcional por clinica.
  * - Desfecho do atendimento vira tarefa da recepcao (agendar retorno, cobrar, encaminhamento).
  * - Exames: pedido pelo profissional, recepcao registra a chegada, profissional avalia e deixa
  *   um recado para a recepcao; a recepcao ve a situacao e o recado, nunca o resultado.
  */
 import crypto from "node:crypto";
 import express from "express";
-import { CBO_FORA_DA_LISTA, cboInfo, formatCbo, isOfficialCbo, listarCbosLiberados, specialtyFromCbo } from "./cbo.mjs";
-import { validCns, validCpf } from "./bpa.mjs";
+import { ESPECIALIDADE_PADRAO, especialidadeOdonto } from "./especialidades-odonto.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { hasAccess, hasClinicalAccess, parseAccesses, ACCESSES } from "./auth.mjs";
@@ -18,8 +16,6 @@ import { audit } from "./security.mjs";
 import { generatePixQr, makePixTxid } from "./pix.mjs";
 import { addDaysToDateStr, getSaoPauloTodayDateStr, toSaoPauloIso } from "./routes-public.mjs";
 
-export const RISKS = ["", "azul", "verde", "amarelo", "vermelho"];
-const RISK_ORDER = { vermelho: 0, amarelo: 1, verde: 2, azul: 3, "": 4 };
 const EXAM_STATUSES = ["pedido", "chegou", "avaliado", "entregue"];
 const TASK_KINDS = new Set(["agendar_retorno", "cobrar", "encaminhamento", "exame_entregar", "exame_retorno"]);
 const ALLOWED_FILE = {
@@ -56,12 +52,9 @@ const CLINICAL_KEYS = new Set([
   "chiefComplaint",
   "triage",
   "clinicalNotes",
-  "bodyMarks",
-  "specialtyKey",
   "specialtyData",
   "structuredAllergies",
   "structuredMedications",
-  "escuta",
   "resultNote",
 ]);
 export const CLINICAL_PATIENT_BODY_FIELDS = [
@@ -120,31 +113,6 @@ function cleanText(v, max = 240) {
   return String(v ?? "").trim().slice(0, max);
 }
 
-function numOrNull(v, min, max) {
-  if (v === "" || v === null || v === undefined) return null;
-  const n = Number(String(v).replace(",", "."));
-  if (!Number.isFinite(n) || n < min || n > max) return null;
-  return Math.round(n * 10) / 10;
-}
-
-function sanitizeEscuta(body) {
-  const pa = cleanText(body.pa, 9);
-  return {
-    pa: /^\d{2,3}\/\d{2,3}$/.test(pa) ? pa : "",
-    fc: numOrNull(body.fc, 20, 250),
-    fr: numOrNull(body.fr, 4, 80),
-    temp: numOrNull(body.temp, 30, 45),
-    peso: numOrNull(body.peso, 0.5, 400),
-    altura: numOrNull(body.altura, 30, 250),
-    glicemia: numOrNull(body.glicemia, 10, 900),
-    sat: numOrNull(body.sat, 40, 100),
-    queixa: cleanText(body.queixa, 600),
-    obs: cleanText(body.obs, 600),
-    por: "",
-    em: "",
-  };
-}
-
 function formatFila(row, req) {
   const clinical = hasClinicalAccess(req);
   const money = hasAccess(req, "recepcao");
@@ -154,7 +122,6 @@ function formatFila(row, req) {
     time: String(row.starts_at || "").slice(11, 16),
     startsAt: row.starts_at,
     status: row.status,
-    risk: row.risk || "",
     channel: row.channel || "",
     arrivedAt: row.checked_in_at || null,
     calledAt: row.called_at || null,
@@ -164,8 +131,6 @@ function formatFila(row, req) {
     patient: row.patient_id ? { id: row.patient_id, name: row.patient_name || "", phone: row.patient_phone || "" } : null,
     professional: { id: row.professional_id, name: row.professional_name || "", room: row.professional_room || "" },
     service: row.service_name || row.title || "Consulta",
-    escutaFeita: row.escuta_json && row.escuta_json !== "{}",
-    escuta: clinical ? safeJsonParse(row.escuta_json, {}) : null,
     chiefComplaint: clinical ? row.chief_complaint || "" : "",
     allergies: clinical ? row.patient_allergies || "" : "",
     triageDone: Boolean(row.triage_completed_at),
@@ -354,28 +319,19 @@ export function createFilaRouter(db, { requireAuth, activeClinic, examesDir, ai 
       .all(req.clinic.id, date);
     if (req.query.mine === "1" && req.professionalId) rows = rows.filter((r) => r.professional_id === req.professionalId);
     const items = rows.map((r) => formatFila(r, req));
-    // Quem esta na clinica vem primeiro, por risco e depois por chegada (como a fila do PEC).
+    // Quem esta na clinica vem primeiro, por ordem de chegada.
     const live = new Set(["waiting", "called", "in_progress"]);
     items.sort((a, b) => {
       const la = live.has(a.status) ? 0 : 1;
       const lb = live.has(b.status) ? 0 : 1;
       if (la !== lb) return la - lb;
-      if (la === 0 && RISK_ORDER[a.risk] !== RISK_ORDER[b.risk]) return RISK_ORDER[a.risk] - RISK_ORDER[b.risk];
       return String(a.arrivedAt || a.startsAt).localeCompare(String(b.arrivedAt || b.startsAt));
     });
-    const clinicRow = db.prepare("SELECT escuta_inicial FROM clinics WHERE id = ?").get(req.clinic.id);
     return res.json({
       date,
       items,
-      settings: { escutaInicial: Boolean(clinicRow?.escuta_inicial) },
       me: { accesses: [...req.clinicAccesses], professionalId: req.professionalId },
     });
-  });
-
-  router.put("/fila/config", (req, res) => {
-    if (!hasAccess(req)) return deny(res, "Só a gestão muda esta configuração.");
-    db.prepare("UPDATE clinics SET escuta_inicial = ? WHERE id = ?").run(req.body?.escutaInicial ? 1 : 0, req.clinic.id);
-    return res.json({ settings: { escutaInicial: Boolean(req.body?.escutaInicial) } });
   });
 
   /** Recepcao coloca na fila quem chegou sem hora marcada (demanda espontanea). */
@@ -447,26 +403,7 @@ export function createFilaRouter(db, { requireAuth, activeClinic, examesDir, ai 
     return res.json({ item: formatFila(filaRow(a.id), req) });
   });
 
-  router.post("/fila/:id/escuta", (req, res) => {
-    if (!hasAccess(req, "enfermagem", "profissional")) return deny(res);
-    const a = getAppt(req);
-    if (!a) return res.status(404).json({ error: "Atendimento não encontrado.", code: "NOT_FOUND" });
-    const escuta = sanitizeEscuta(req.body || {});
-    escuta.por = who(req);
-    escuta.em = nowIso();
-    const risk = RISKS.includes(req.body?.risk) ? req.body.risk : a.risk || "";
-    db.prepare("UPDATE appointments SET escuta_json = ?, risk = ?, chief_complaint = CASE WHEN ? != '' THEN ? ELSE chief_complaint END, updated_at = ? WHERE id = ?").run(
-      JSON.stringify(escuta),
-      risk,
-      escuta.queixa,
-      escuta.queixa,
-      nowIso(),
-      a.id,
-    );
-    return res.json({ item: formatFila(filaRow(a.id), req) });
-  });
-
-  // ------------------------------------------------------------------ IA do médico
+  // ------------------------------------------------------------------ IA do dentista (id interno "medico")
   /** Quem pode usar o assistente nesta clínica (a gestão decide em IA da clínica). Recepção nunca. */
   function podeUsarIa(req) {
     if (!ai) return false;
@@ -491,15 +428,11 @@ export function createFilaRouter(db, { requireAuth, activeClinic, examesDir, ai 
     if (perm.dadosDaConsulta && req.body?.incluirConsulta !== false) {
       // Sem nome, CPF, telefone ou endereço: só o que ajuda a pensar o caso.
       const p = a.patient_id ? db.prepare("SELECT birth_date, allergies, medications, blood_type FROM patients WHERE id = ? AND clinic_id = ?").get(a.patient_id, req.clinic.id) : null;
-      const esc = safeJsonParse(a.escuta_json, {});
       const idade = p?.birth_date ? Math.floor((Date.now() - new Date(p.birth_date).getTime()) / (365.25 * 864e5)) : null;
-      const vit = [esc.pa && `PA ${esc.pa}`, esc.fc && `FC ${esc.fc}`, esc.fr && `FR ${esc.fr}`, esc.temp && `T ${esc.temp} °C`, esc.sat && `SpO2 ${esc.sat}%`, esc.glicemia && `glicemia ${esc.glicemia}`, esc.peso && `peso ${esc.peso} kg`, esc.altura && `altura ${esc.altura} cm`].filter(Boolean);
       const soap = req.body?.soap || {};
       const linhas = [
         idade !== null && Number.isFinite(idade) ? `Idade: ${idade} anos` : "",
-        a.chief_complaint || esc.queixa ? `Queixa: ${cleanText(a.chief_complaint || esc.queixa, 600)}` : "",
-        vit.length ? `Escuta inicial: ${vit.join(", ")}` : "",
-        esc.obs ? `Obs. da escuta: ${cleanText(esc.obs, 600)}` : "",
+        a.chief_complaint ? `Queixa: ${cleanText(a.chief_complaint, 600)}` : "",
         `Alergias: ${cleanText(p?.allergies, 300) || "nenhuma registrada"}`,
         p?.medications ? `Remédios em uso: ${cleanText(p.medications, 400)}` : "",
         p?.blood_type ? `Tipo sanguíneo: ${p.blood_type}` : "",
@@ -949,68 +882,37 @@ export function createFilaRouter(db, { requireAuth, activeClinic, examesDir, ai 
   // ------------------------------------------------------------------ Acessos da equipe
 
   const UFS = ["AC", "AL", "AM", "AP", "BA", "CE", "DF", "ES", "GO", "MA", "MG", "MS", "MT", "PA", "PB", "PE", "PI", "PR", "RJ", "RN", "RO", "RR", "RS", "SC", "SE", "SP", "TO"];
-  const CONSELHOS = ["CRM", "CRO", "CREFITO"];
 
   /**
-   * Dados do profissional para agenda, prontuário e BPA: CBO (só os liberados),
-   * conselho/UF/número, CPF, CNS e INE da equipe. Campo ausente = não mexe.
+   * Dados do dentista para agenda, prontuário e documentos: especialidade (lista do CFO)
+   * e inscrição no CRO (UF e número). Campo ausente = não mexe.
    * Devolve { set: {coluna: valor} } ou { error, code }.
    */
-  function lerDadosProfissional(body, { exigirCbo = false } = {}) {
+  function lerDadosProfissional(body) {
     const set = {};
     const has = (k) => body && Object.prototype.hasOwnProperty.call(body, k) && body[k] !== undefined && body[k] !== null;
-    if (has("cboCode") && String(body.cboCode).trim()) {
-      const info = cboInfo(body.cboCode);
-      if (!info) return { error: CBO_FORA_DA_LISTA, code: "CBO_NOT_ALLOWED" };
-      set.cbo_code = formatCbo(info.codigo);
-      set.specialty_key = specialtyFromCbo(info.codigo);
-      if (!has("council")) set.council = info.conselho;
-    } else if (exigirCbo) {
-      return { error: "Selecione o CBO do profissional.", code: "CBO_REQUIRED" };
-    }
-    if (has("council")) {
-      const c = String(body.council).trim().toUpperCase();
-      if (c && !CONSELHOS.includes(c)) return { error: "Conselho inválido (CRM, CRO ou CREFITO).", code: "INVALID_COUNCIL" };
-      set.council = c;
+    if (has("specialtyKey")) {
+      const esp = especialidadeOdonto(body.specialtyKey);
+      if (!esp) return { error: "Escolha a especialidade na lista do CFO.", code: "INVALID_SPECIALTY" };
+      set.specialty_key = esp.id;
     }
     if (has("councilUf")) {
       const uf = String(body.councilUf).trim().toUpperCase();
-      if (uf && !UFS.includes(uf)) return { error: "UF do conselho inválida.", code: "INVALID_UF" };
+      if (uf && !UFS.includes(uf)) return { error: "UF do CRO inválida.", code: "INVALID_UF" };
       set.council_uf = uf;
     }
     if (has("councilNumber")) {
       const n = String(body.councilNumber).trim().toUpperCase().replace(/\s+/g, "");
-      if (n && !/^[0-9A-Z./-]{1,15}$/.test(n)) return { error: "Número do conselho inválido.", code: "INVALID_COUNCIL_NUMBER" };
+      if (n && !/^[0-9A-Z./-]{1,15}$/.test(n)) return { error: "Número do CRO inválido.", code: "INVALID_COUNCIL_NUMBER" };
       set.council_number = n;
     }
-    if (has("cpf")) {
-      const cpf = String(body.cpf).replace(/\D/g, "");
-      if (cpf && !validCpf(cpf)) return { error: "CPF inválido: confira os números.", code: "INVALID_CPF" };
-      set.cpf = cpf;
-    }
-    if (has("cns")) {
-      const cns = String(body.cns).replace(/\D/g, "");
-      if (cns && !validCns(cns)) return { error: "CNS inválido: o cartão do SUS tem 15 números e o último confere os outros.", code: "INVALID_CNS" };
-      set.cns = cns;
-    }
-    if (has("ine")) {
-      const ine = String(body.ine).replace(/\D/g, "");
-      if (ine && ine.length !== 10) return { error: "O INE da equipe tem 10 números.", code: "INVALID_INE" };
-      set.ine = ine;
-    }
+    if (set.council_uf !== undefined || set.council_number !== undefined) set.council = "CRO";
     if (has("professionalRole") && String(body.professionalRole).trim()) set.role = String(body.professionalRole).trim().slice(0, 120);
     return { set };
   }
 
-  /** Grava os dados no cadastro do profissional e refaz o texto do registro ("CRM-SP 123456"). */
+  /** Grava os dados no cadastro do profissional e refaz o texto do registro ("CRO-DF 12345"). */
   function gravarDadosProfissional(req, profId, set) {
-    const dup = (col, val, label) => {
-      if (!val) return null;
-      const other = db.prepare(`SELECT name FROM professionals WHERE clinic_id = ? AND ${col} = ? AND id != ? LIMIT 1`).get(req.clinic.id, val, profId);
-      return other ? { error: `Esse ${label} já está no cadastro de ${other.name}.`, code: "DUPLICATE_PROFESSIONAL_DOC" } : null;
-    };
-    const conflict = dup("cpf", set.cpf, "CPF") || dup("cns", set.cns, "CNS");
-    if (conflict) return conflict;
     const cols = Object.keys(set);
     if (cols.length) {
       db.prepare(`UPDATE professionals SET ${cols.map((c) => `${c} = ?`).join(", ")} WHERE id = ? AND clinic_id = ?`)
@@ -1018,103 +920,75 @@ export function createFilaRouter(db, { requireAuth, activeClinic, examesDir, ai 
     }
     const p = db.prepare("SELECT council, council_uf, council_number, registry FROM professionals WHERE id = ?").get(profId);
     if (p && p.council_number) {
-      const registry = `${p.council || "Registro"}${p.council_uf ? `-${p.council_uf}` : ""} ${p.council_number}`;
+      const registry = `${p.council || "CRO"}${p.council_uf ? `-${p.council_uf}` : ""} ${p.council_number}`;
       if (registry !== p.registry) db.prepare("UPDATE professionals SET registry = ? WHERE id = ?").run(registry, profId);
     }
-    return null;
   }
 
   /**
    * Cadastro na agenda de quem atende (equipe Consultório).
    * - professionalId de um cadastro que já existe: liga (se não estiver ligado a outra pessoa);
    * - vazio ou "new": cria o profissional na hora, com o nome da pessoa, e ele já aparece na agenda e no site.
-   * Os dados profissionais (CBO, conselho, CPF, CNS, INE) vão junto. Devolve { id, created } ou { error }.
+   * Os dados profissionais (especialidade, CRO) vão junto. Devolve { id, created } ou { error }.
    */
   function ligarProfissional(req, { userId = null, name, professionalId, keepId = null, ...body }) {
     const wanted = String(professionalId || "").trim();
     const existingId = wanted && wanted !== "new" ? wanted : !wanted && keepId ? keepId : null;
+    const dados = lerDadosProfissional(body);
+    if (dados.error) return dados;
     if (existingId) {
-      const prof = db.prepare("SELECT id, cbo_code FROM professionals WHERE id = ? AND clinic_id = ?").get(existingId, req.clinic.id);
+      const prof = db.prepare("SELECT id FROM professionals WHERE id = ? AND clinic_id = ?").get(existingId, req.clinic.id);
       if (!prof) return { error: "Profissional inválido.", code: "INVALID_PROFESSIONAL" };
-      const dados = lerDadosProfissional(body);
-      if (dados.error) return dados;
-      // Sem CBO novo, vale o que já está no cadastro (desde que seja da tabela oficial).
-      if (!dados.set.cbo_code && !isOfficialCbo(prof.cbo_code)) return { error: "Selecione o CBO deste profissional.", code: "CBO_REQUIRED" };
       if (existingId === wanted) {
         const taken = db
           .prepare("SELECT u.name FROM clinic_members m JOIN users u ON u.id = m.user_id WHERE m.clinic_id = ? AND m.professional_id = ? AND m.user_id != ?")
           .get(req.clinic.id, prof.id, userId || "");
         if (taken) return { error: `Esse cadastro da agenda já é de ${taken.name}.`, code: "PROFESSIONAL_TAKEN" };
       }
-      const err = gravarDadosProfissional(req, prof.id, dados.set);
-      if (err) return err;
+      gravarDadosProfissional(req, prof.id, dados.set);
       return { id: prof.id, created: false };
     }
-    const dados = lerDadosProfissional(body, { exigirCbo: true });
-    if (dados.error) return dados;
     const id = makeId("prof");
-    const info = cboInfo(dados.set.cbo_code);
-    const cleanRole = dados.set.role || info?.descricao || "Profissional de saúde";
+    const { role, specialty_key: specialtyKey, ...rest } = dados.set;
     db.prepare(`
-      INSERT INTO professionals (id, clinic_id, name, role, cbo_code, specialty_key, registry, bio, avatar_url, room_name, commission_pct, slot_interval_min, schedule_json, active, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, '', '/clinica/medico-1.webp', 'Consultório 01', 45, 30, '{}', 1, ?)
+      INSERT INTO professionals (id, clinic_id, name, role, specialty_key, registry, bio, avatar_url, room_name, commission_pct, slot_interval_min, schedule_json, active, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, '', '/clinica/medico-1.webp', 'Consultório 01', 45, 30, '{}', 1, ?)
     `).run(
       id,
       req.clinic.id,
       String(name || "").trim().slice(0, 120) || "Profissional",
-      cleanRole,
-      dados.set.cbo_code,
-      dados.set.specialty_key,
+      role || "Cirurgião-dentista",
+      specialtyKey || ESPECIALIDADE_PADRAO,
       String(body.registry || "").trim().slice(0, 80),
       nowIso(),
     );
-    const { cbo_code: _c, specialty_key: _s, role: _r, ...rest } = dados.set;
-    const err = gravarDadosProfissional(req, id, rest);
-    if (err) {
-      db.prepare("DELETE FROM professionals WHERE id = ?").run(id);
-      return err;
-    }
+    gravarDadosProfissional(req, id, rest);
     audit(db, req, "professional.created_with_staff", { meta: { professionalId: id, userId } });
     return { id, created: true };
   }
 
-  /** Lista de CBOs liberados, por grupo (cadastro de profissional). */
-  router.get("/cbos", (_req, res) => {
-    res.set("Cache-Control", "private, max-age=3600");
-    return res.json({ grupos: listarCbosLiberados() });
-  });
-
-  /** Dados profissionais (CBO, conselho, CPF, CNS, INE) de um cadastro da agenda. Só a gestão. */
+  /** Dados profissionais (especialidade, CRO) de um cadastro da agenda. Só a gestão. */
   router.put("/profissionais/:id/dados", (req, res) => {
     if (!hasAccess(req)) return deny(res, "Só a gestão muda os dados dos profissionais.");
     const prof = db.prepare("SELECT id FROM professionals WHERE id = ? AND clinic_id = ?").get(req.params.id, req.clinic.id);
     if (!prof) return res.status(404).json({ error: "Profissional não encontrado.", code: "NOT_FOUND" });
     const dados = lerDadosProfissional(req.body || {});
     if (dados.error) return res.status(400).json({ error: dados.error, code: dados.code });
-    const err = gravarDadosProfissional(req, prof.id, dados.set);
-    if (err) return res.status(409).json(err);
+    gravarDadosProfissional(req, prof.id, dados.set);
     audit(db, req, "professional.data_updated", { meta: { professionalId: prof.id, changedFields: Object.keys(dados.set) } });
     return res.json({ professional: formatProfDados(db.prepare("SELECT * FROM professionals WHERE id = ?").get(prof.id)) });
   });
 
   function formatProfDados(p) {
-    const info = cboInfo(p.cbo_code);
     return {
       id: p.id,
       name: p.name,
       role: p.role,
-      cboCode: p.cbo_code || "",
-      cboDescricao: info?.descricao || "",
-      cboGrupo: info?.grupo || "",
-      cboLiberado: Boolean(info),
-      specialtyKey: p.specialty_key || "",
+      specialtyKey: p.specialty_key || ESPECIALIDADE_PADRAO,
       registry: p.registry || "",
       council: p.council || "",
       councilUf: p.council_uf || "",
       councilNumber: p.council_number || "",
-      cpf: p.cpf || "",
-      cns: p.cns || "",
-      ine: p.ine || "",
     };
   }
 

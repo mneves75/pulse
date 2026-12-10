@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import express from "express";
-import { CBO_FORA_DA_LISTA, formatCbo, isAllowedCbo, isOfficialCbo, normalizeCbo, specialtyFromCbo } from "./cbo.mjs";
+import { ESPECIALIDADE_PADRAO, especialidadeOdonto } from "./especialidades-odonto.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -9,7 +9,6 @@ import {
   createActiveClinicMiddleware,
   createRequireApiKey,
   createRequireAuth,
-  getMembershipRole,
 } from "./auth.mjs";
 import { audit, origemDoPainel } from "./security.mjs";
 import {
@@ -21,7 +20,6 @@ import {
 } from "./db.mjs";
 import {
   detectPixKeyType,
-  generatePixPayload,
   generatePixQr,
   makePixTxid,
 } from "./pix.mjs";
@@ -70,7 +68,7 @@ const VALID_RECOVERY_STATUSES = new Set(["contacted", "recovered", "dismissed"])
 const VALID_TX_TYPES = new Set(["income", "expense"]);
 const VALID_TX_STATUSES = new Set(["pending", "paid", "cancelled"]);
 // O banco usa os nomes em português; os em inglês (antigos) viram português ao gravar.
-const VALID_TX_METHODS = new Set(["pix", "dinheiro", "cartao_credito", "cartao_debito", "transferencia", "boleto", "sus"]);
+const VALID_TX_METHODS = new Set(["pix", "dinheiro", "cartao_credito", "cartao_debito", "transferencia", "boleto"]);
 const TX_METHOD_ALIAS = { cash: "dinheiro", credit_card: "cartao_credito", debit_card: "cartao_debito", transfer: "transferencia" };
 const txMethod = (v) => {
   const m = String(v || "");
@@ -277,7 +275,6 @@ function formatClinicFull(clinic, baseOrigin = "") {
     id: clinic.id,
     slug: clinic.slug,
     name: clinic.name,
-    cnes: clinic.cnes || "",
     cnpj: clinic.cnpj || "",
     specialty: clinic.specialty,
     tagline: clinic.tagline,
@@ -338,21 +335,8 @@ function formatServiceRow(s) {
     featured: Boolean(s.featured),
     active: Boolean(s.active),
     sortOrder: s.sort_order,
-    sigtapCode: s.sigtap_code || "",
-    sigtapName: s.sigtap_name || "",
     createdAt: s.created_at,
   };
-}
-
-/** Código SIGTAP: 10 dígitos (aceita com pontos e traço). Vazio desliga. undefined = não mexer. */
-function cleanSigtap(body, existing = null) {
-  if (body.sigtapCode === undefined) return existing ? [existing.sigtap_code, existing.sigtap_name] : ["", ""];
-  const code = String(body.sigtapCode || "").replace(/\D/g, "");
-  if (!code) return ["", ""];
-  if (code.length !== 10) {
-    throw Object.assign(new Error("O código SUS (SIGTAP) tem 10 dígitos."), { status: 400, code: "INVALID_SIGTAP" });
-  }
-  return [code, String(body.sigtapName || "").trim().slice(0, 250)];
 }
 
 function formatProfessionalRow(p) {
@@ -361,6 +345,7 @@ function formatProfessionalRow(p) {
     clinicId: p.clinic_id,
     name: p.name,
     role: p.role,
+    specialtyKey: p.specialty_key || ESPECIALIDADE_PADRAO,
     registry: p.registry,
     bio: p.bio,
     avatarUrl: p.avatar_url,
@@ -1161,7 +1146,7 @@ async function createStandalonePixCharge(db, clinic, body = {}) {
  * - Radar de Recuperação (/recovery)
  * - Financeiro Pix & Repasses (/finance/*)
  * - Estúdio do Site (/studio/*)
- * - Modo Agência (/agency/*)
+ * - Nova clínica (/clinics)
  * - Chaves API v1 (/api-keys/*)
  * - Webhooks (/webhooks/*)
  */
@@ -1648,11 +1633,7 @@ export function createGrowthAdminRouter(db) {
   function handleUpdateStudioClinic(req, res) {
     const clinic = req.clinic;
     const body = req.body || {};
-    const nextCnes = body.cnes != null ? String(body.cnes).replace(/\D/g, "") : (clinic.cnes || "");
     const nextCnpj = body.cnpj != null ? normalizeClinicCnpj(body.cnpj) : (clinic.cnpj || "");
-    if (nextCnes && nextCnes.length !== 7) {
-      return res.status(400).json({ error: "O CNES deve conter 7 d\u00edgitos ou ficar vazio.", code: "INVALID_CNES" });
-    }
     if (nextCnpj === null) {
       return res.status(400).json({ error: "Informe um CNPJ v\u00e1lido ou deixe o campo vazio.", code: "INVALID_CNPJ" });
     }
@@ -1710,7 +1691,6 @@ export function createGrowthAdminRouter(db) {
       UPDATE clinics SET
         slug = ?,
         name = ?,
-        cnes = ?,
         cnpj = ?,
         specialty = ?,
         tagline = ?,
@@ -1746,7 +1726,6 @@ export function createGrowthAdminRouter(db) {
     `).run(
       nextSlug,
       body.name != null ? String(body.name).trim().slice(0, 140) || clinic.name : clinic.name,
-      nextCnes,
       nextCnpj,
       body.specialty != null ? String(body.specialty).trim().slice(0, 160) : clinic.specialty,
       body.tagline != null ? String(body.tagline).trim().slice(0, 240) : clinic.tagline,
@@ -1850,12 +1829,6 @@ export function createGrowthAdminRouter(db) {
     if (!name) {
       return res.status(400).json({ error: "Informe o nome do serviço.", code: "MISSING_NAME" });
     }
-    let sigtap;
-    try {
-      sigtap = cleanSigtap(body);
-    } catch (err) {
-      return res.status(400).json({ error: err.message, code: err.code });
-    }
     const id = makeId("srv");
     const nowIso = new Date().toISOString();
     const maxOrder =
@@ -1864,9 +1837,8 @@ export function createGrowthAdminRouter(db) {
     db.prepare(`
       INSERT INTO services (
         id, clinic_id, name, category, description, duration_min,
-        price_cents, deposit_cents, return_cycle_days, featured, active, sort_order, created_at,
-        sigtap_code, sigtap_name
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        price_cents, deposit_cents, return_cycle_days, featured, active, sort_order, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       id,
       clinic.id,
@@ -1881,8 +1853,6 @@ export function createGrowthAdminRouter(db) {
       body.active === false ? 0 : 1,
       body.sortOrder != null ? Math.round(Number(body.sortOrder)) : maxOrder + 1,
       nowIso,
-      sigtap[0],
-      sigtap[1],
     );
 
     const created = db.prepare("SELECT * FROM services WHERE id = ? LIMIT 1").get(id);
@@ -1898,17 +1868,11 @@ export function createGrowthAdminRouter(db) {
       return res.status(404).json({ error: "Serviço não encontrado.", code: "NOT_FOUND" });
     }
     const body = req.body || {};
-    let sigtap;
-    try {
-      sigtap = cleanSigtap(body, existing);
-    } catch (err) {
-      return res.status(400).json({ error: err.message, code: err.code });
-    }
     db.prepare(`
       UPDATE services SET
         name = ?, category = ?, description = ?, duration_min = ?,
         price_cents = ?, deposit_cents = ?, return_cycle_days = ?,
-        featured = ?, active = ?, sort_order = ?, sigtap_code = ?, sigtap_name = ?
+        featured = ?, active = ?, sort_order = ?
       WHERE id = ? AND clinic_id = ?
     `).run(
       body.name != null ? String(body.name).trim().slice(0, 120) || existing.name : existing.name,
@@ -1921,8 +1885,6 @@ export function createGrowthAdminRouter(db) {
       body.featured != null ? (body.featured ? 1 : 0) : existing.featured,
       body.active != null ? (body.active ? 1 : 0) : existing.active,
       body.sortOrder != null ? Math.round(Number(body.sortOrder)) : existing.sort_order,
-      sigtap[0],
-      sigtap[1],
       existing.id,
       clinic.id,
     );
@@ -1951,12 +1913,12 @@ export function createGrowthAdminRouter(db) {
     return res.json({ ok: true, deletedId: existing.id, archived: false });
   });
 
-  // Serviços ativos da clínica, para o prontuário sugerir o procedimento SUS de cada um.
+  // Serviços ativos da clínica (prontuário e primeiro acesso).
   router.get("/clinic-services", (req, res) => {
     const services = db
       .prepare("SELECT * FROM services WHERE clinic_id = ? AND active = 1 ORDER BY sort_order ASC, name ASC")
       .all(req.clinic.id)
-      .map((s) => ({ id: s.id, name: s.name, category: s.category, durationMin: s.duration_min, sigtapCode: s.sigtap_code || "", sigtapName: s.sigtap_name || "" }));
+      .map((s) => ({ id: s.id, name: s.name, category: s.category, durationMin: s.duration_min }));
     return res.json({ services });
   });
 
@@ -1973,11 +1935,12 @@ export function createGrowthAdminRouter(db) {
     const clinic = req.clinic;
     const body = req.body || {};
     const name = String(body.name || "").trim().slice(0, 120);
-    const role = String(body.role || "Especialista").trim().slice(0, 120);
+    const role = String(body.role || "Cirurgião-dentista").trim().slice(0, 120);
     if (!name) {
       return res.status(400).json({ error: "Informe o nome do profissional.", code: "MISSING_NAME" });
     }
-    if (!isAllowedCbo(body.cboCode)) return res.status(400).json({ error: CBO_FORA_DA_LISTA, code: "CBO_REQUIRED" });
+    const especialidade = especialidadeOdonto(body.specialtyKey ?? ESPECIALIDADE_PADRAO);
+    if (!especialidade) return res.status(400).json({ error: "Escolha a especialidade na lista do CFO.", code: "INVALID_SPECIALTY" });
     const id = makeId("prof");
     const nowIso = new Date().toISOString();
     const scheduleJson =
@@ -1987,16 +1950,15 @@ export function createGrowthAdminRouter(db) {
 
     db.prepare(`
       INSERT INTO professionals (
-        id, clinic_id, name, role, cbo_code, specialty_key, registry, bio, avatar_url, room_name,
+        id, clinic_id, name, role, specialty_key, registry, bio, avatar_url, room_name,
         commission_pct, slot_interval_min, schedule_json, active, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       id,
       clinic.id,
       name,
       role,
-      formatCbo(body.cboCode),
-      specialtyFromCbo(body.cboCode),
+      especialidade.id,
       String(body.registry || "").trim().slice(0, 80),
       String(body.bio || "").trim().slice(0, 500),
       String(body.avatarUrl || "/clinica/medico-1.webp").trim().slice(0, 300),
@@ -2021,10 +1983,8 @@ export function createGrowthAdminRouter(db) {
       return res.status(404).json({ error: "Profissional não encontrado.", code: "NOT_FOUND" });
     }
     const body = req.body || {};
-    const cboCode = body.cboCode !== undefined ? body.cboCode : existing.cbo_code;
-    // Trocar o CBO só para um da lista liberada; o que já estava no cadastro continua valendo.
-    const cboMudou = normalizeCbo(cboCode) !== normalizeCbo(existing.cbo_code);
-    if (cboMudou ? !isAllowedCbo(cboCode) : !isOfficialCbo(cboCode)) return res.status(400).json({ error: CBO_FORA_DA_LISTA, code: "CBO_REQUIRED" });
+    const especialidade = especialidadeOdonto(body.specialtyKey ?? (existing.specialty_key || ESPECIALIDADE_PADRAO));
+    if (!especialidade) return res.status(400).json({ error: "Escolha a especialidade na lista do CFO.", code: "INVALID_SPECIALTY" });
     let scheduleJson = existing.schedule_json;
     if (body.schedule !== undefined) {
       scheduleJson =
@@ -2035,13 +1995,13 @@ export function createGrowthAdminRouter(db) {
 
     db.prepare(`
       UPDATE professionals SET
-        name = ?, role = ?, cbo_code = ?, registry = ?, bio = ?, avatar_url = ?,
+        name = ?, role = ?, specialty_key = ?, registry = ?, bio = ?, avatar_url = ?,
         room_name = ?, commission_pct = ?, slot_interval_min = ?, schedule_json = ?, active = ?
       WHERE id = ? AND clinic_id = ?
     `).run(
       body.name != null ? String(body.name).trim().slice(0, 120) || existing.name : existing.name,
       body.role != null ? String(body.role).trim().slice(0, 120) : existing.role,
-      formatCbo(cboCode),
+      especialidade.id,
       body.registry != null ? String(body.registry).trim().slice(0, 80) : existing.registry,
       body.bio != null ? String(body.bio).trim().slice(0, 500) : existing.bio,
       body.avatarUrl != null ? String(body.avatarUrl).trim().slice(0, 300) : existing.avatar_url,
@@ -2053,10 +2013,6 @@ export function createGrowthAdminRouter(db) {
       existing.id,
       clinic.id,
     );
-    if (cboMudou) {
-      db.prepare("UPDATE professionals SET specialty_key = ? WHERE id = ? AND clinic_id = ?").run(specialtyFromCbo(cboCode), existing.id, clinic.id);
-    }
-
     const updated = db.prepare("SELECT * FROM professionals WHERE id = ? LIMIT 1").get(existing.id);
     return res.json({ professional: formatProfessionalRow(updated) });
   }
@@ -2088,62 +2044,17 @@ export function createGrowthAdminRouter(db) {
   });
 
   // =========================================================================
-  // 4. MODO AGÊNCIA (Multi-Clínica + Clonador de Clínica-Demo Instantânea)
+  // 4. NOVA CLÍNICA (primeiro acesso de quem ainda não tem a própria)
   // =========================================================================
 
-  router.get("/agency/clinics", (req, res) => {
-    const baseOrigin = getBaseOrigin(req);
-    const start30dDate = addDaysToDateStr(getSaoPauloTodayDateStr(), -29);
-    const rows = db
-      .prepare(`
-        SELECT c.* FROM clinics c
-        JOIN clinic_members m ON m.clinic_id = c.id AND m.user_id = ?
-        ORDER BY c.is_demo ASC, c.created_at ASC
-      `)
-      .all(req.user.id);
-
-    const clinics = rows.map((c) => {
-      const patientsCount =
-        db.prepare("SELECT COUNT(*) AS n FROM patients WHERE clinic_id = ?").get(c.id)?.n || 0;
-      const appointments30dCount =
-        db
-          .prepare("SELECT COUNT(*) AS n FROM appointments WHERE clinic_id = ? AND kind != 'block' AND starts_at >= ?")
-          .get(c.id, `${start30dDate}T00:00:00`)?.n || 0;
-      const revenue30dCents =
-        db
-          .prepare("SELECT COALESCE(SUM(amount_cents), 0) AS s FROM transactions WHERE clinic_id = ? AND type = 'income' AND status = 'paid' AND due_date >= ?")
-          .get(c.id, start30dDate)?.s || 0;
-      const servicesCount =
-        db.prepare("SELECT COUNT(*) AS n FROM services WHERE clinic_id = ? AND active = 1").get(c.id)?.n || 0;
-      const professionalsCount =
-        db.prepare("SELECT COUNT(*) AS n FROM professionals WHERE clinic_id = ? AND active = 1").get(c.id)?.n || 0;
-
-      return {
-        ...formatClinicFull(c, baseOrigin),
-        metrics: {
-          patientsCount,
-          appointments30dCount,
-          revenue30dCents,
-          servicesCount,
-          professionalsCount,
-        },
-      };
-    });
-
-    return res.json({
-      total: clinics.length,
-      clinics,
-    });
-  });
-
-  router.post("/agency/clinics", (req, res) => {
+  router.post("/clinics", (req, res) => {
     const body = req.body || {};
     const name = String(body.name || "").trim().slice(0, 140);
     if (!name) {
       return res.status(400).json({ error: "Informe o nome da clínica.", code: "MISSING_NAME" });
     }
     const slug = ensureUniqueSlug(db, body.slug || name);
-    const specialty = String(body.specialty || "Clínica Médica & Especialidades").trim().slice(0, 160);
+    const specialty = String(body.specialty || "Odontologia").trim().slice(0, 160);
     const palette = String(body.palette || "azul").trim().toLowerCase();
     const preset = PALETTE_PRESETS.find((p) => p.key === palette) || PALETTE_PRESETS[0];
     const primaryColor =
@@ -2199,380 +2110,6 @@ export function createGrowthAdminRouter(db) {
     audit(db, req, "clinic.create", { clinicId: id, status: 201 });
     const created = db.prepare("SELECT * FROM clinics WHERE id = ? LIMIT 1").get(id);
     return res.status(201).json({ clinic: formatClinicFull(created, getBaseOrigin(req)) });
-  });
-
-  router.post("/agency/clinics/clone", (req, res) => {
-    const body = req.body || {};
-    const name = String(body.name || "").trim().slice(0, 140);
-    if (!name) {
-      return res.status(400).json({
-        error: "Informe o nome da clínica prospect para gerar a demonstração instantânea.",
-        code: "MISSING_NAME",
-      });
-    }
-
-    const sourceId = String(body.sourceClinicId || req.clinic.id || "cli_helena").trim();
-    // So da para clonar uma clinica da qual voce e membro.
-    const source =
-      db
-        .prepare(`
-          SELECT c.* FROM clinics c
-          JOIN clinic_members m ON m.clinic_id = c.id AND m.user_id = ?
-          WHERE c.id = ? OR c.slug = ? LIMIT 1
-        `)
-        .get(req.user.id, sourceId, sourceId) || req.clinic;
-
-    const slug = ensureUniqueSlug(db, body.slug || name);
-    const specialty = String(body.specialty || source.specialty).trim().slice(0, 160);
-    const palette = String(body.palette || source.palette || "azul").trim().toLowerCase();
-    const preset = PALETTE_PRESETS.find((p) => p.key === palette);
-    const primaryColor =
-      body.primaryColor && /^#[0-9a-fA-F]{6}$/.test(String(body.primaryColor))
-        ? String(body.primaryColor)
-        : preset && body.palette
-          ? preset.primaryColor
-          : source.primary_color;
-
-    const city = String(body.city || source.city).trim().slice(0, 80);
-    const state = String(body.state || source.state).trim().toUpperCase().slice(0, 2);
-    const phone = body.phone != null && String(body.phone).trim() ? String(body.phone).trim() : source.phone;
-    const whatsapp =
-      body.whatsapp != null && String(body.whatsapp).trim()
-        ? normalizePhoneDigits(body.whatsapp)
-        : body.phone
-          ? normalizePhoneDigits(body.phone)
-          : source.whatsapp;
-    const pixKey = body.pixKey != null && String(body.pixKey).trim() ? String(body.pixKey).trim() : source.pix_key;
-    const pixKeyType = body.pixKey ? detectPixKeyType(pixKey) : source.pix_key_type;
-    const doctorName = String(body.doctorName || "").trim().slice(0, 120);
-    const cloneSampleData = body.cloneSampleData !== false;
-
-    const newClinicId = makeId("cli");
-    const nowIso = new Date().toISOString();
-
-    const sourceProfessionals = db
-      .prepare("SELECT * FROM professionals WHERE clinic_id = ? AND active = 1 ORDER BY created_at ASC")
-      .all(source.id);
-    const sourceServices = db
-      .prepare("SELECT * FROM services WHERE clinic_id = ? AND active = 1 ORDER BY sort_order ASC, created_at ASC")
-      .all(source.id);
-
-    const profIdMap = new Map();
-    const srvIdMap = new Map();
-
-    db.exec("BEGIN");
-    try {
-      db.prepare(`
-        INSERT INTO clinics (
-          id, slug, name, specialty, tagline, hero_headline, hero_subheadline,
-          palette, primary_color, phone, whatsapp, email, address, city, state, maps_url,
-          google_rating, google_reviews_count, pix_key, pix_key_type, pix_merchant_name, pix_merchant_city,
-          deposit_policy, deposit_required, avg_ticket_cents, opening_hours_json, opening_hours_label,
-          hero_image, gallery_json, testimonials_json, faqs_json, tv_notice, is_demo, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
-      `).run(
-        newClinicId,
-        slug,
-        name,
-        specialty,
-        body.tagline ? String(body.tagline).trim().slice(0, 240) : source.tagline,
-        body.heroHeadline ? String(body.heroHeadline).trim().slice(0, 240) : source.hero_headline,
-        body.heroSubheadline ? String(body.heroSubheadline).trim().slice(0, 420) : source.hero_subheadline,
-        palette,
-        primaryColor,
-        phone,
-        whatsapp,
-        body.email ? String(body.email).trim().slice(0, 120) : `contato@${slug.replace(/-/g, "")}.com.br`,
-        body.address ? String(body.address).trim().slice(0, 240) : source.address,
-        city,
-        state,
-        source.maps_url,
-        source.google_rating,
-        source.google_reviews_count,
-        pixKey,
-        pixKeyType,
-        String(body.pixMerchantName || name).slice(0, 25),
-        String(city || "SAO PAULO").slice(0, 15),
-        source.deposit_policy,
-        source.deposit_required,
-        source.avg_ticket_cents,
-        source.opening_hours_json,
-        source.opening_hours_label,
-        source.hero_image,
-        source.gallery_json,
-        source.testimonials_json,
-        source.faqs_json,
-        `Bem-vindo à ${name}! Acompanhe sua chamada no painel ou confirme pelo celular.`,
-        nowIso,
-        nowIso,
-      );
-
-      for (let i = 0; i < sourceProfessionals.length; i += 1) {
-        const sp = sourceProfessionals[i];
-        const newProfId = makeId("prof");
-        profIdMap.set(sp.id, newProfId);
-        const clonedName = i === 0 && doctorName ? doctorName : sp.name;
-        db.prepare(`
-          INSERT INTO professionals (
-            id, clinic_id, name, role, cbo_code, registry, bio, avatar_url, room_name,
-            commission_pct, slot_interval_min, schedule_json, active, created_at
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
-        `).run(
-          newProfId,
-          newClinicId,
-          clonedName,
-          sp.role,
-          sp.cbo_code,
-          sp.registry,
-          sp.bio,
-          sp.avatar_url,
-          sp.room_name,
-          sp.commission_pct,
-          sp.slot_interval_min,
-          sp.schedule_json,
-          nowIso,
-        );
-      }
-
-      for (const ss of sourceServices) {
-        const newSrvId = makeId("srv");
-        srvIdMap.set(ss.id, newSrvId);
-        db.prepare(`
-          INSERT INTO services (
-            id, clinic_id, name, category, description, duration_min,
-            price_cents, deposit_cents, return_cycle_days, featured, active, sort_order, created_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
-        `).run(
-          newSrvId,
-          newClinicId,
-          ss.name,
-          ss.category,
-          ss.description,
-          ss.duration_min,
-          ss.price_cents,
-          ss.deposit_cents,
-          ss.return_cycle_days,
-          ss.featured,
-          ss.sort_order,
-          nowIso,
-        );
-      }
-
-      const firstProfId = Array.from(profIdMap.values())[0] || null;
-      const firstSrv = sourceServices[0] || null;
-      const firstSrvId = firstSrv ? srvIdMap.get(firstSrv.id) : null;
-
-      if (cloneSampleData && firstProfId && firstSrv && firstSrvId) {
-        const todayStr = getSaoPauloTodayDateStr();
-        const tomorrowStr = addDaysToDateStr(todayStr, 1);
-        const oldVisitDate = `${addDaysToDateStr(todayStr, -195)}T10:00:00-03:00`;
-
-        const demoPatients = [
-          { id: makeId("pat"), name: "Carolina Mendes (Demo)", phone: "5511991112201", stage: "confirmado", lastVisit: null },
-          { id: makeId("pat"), name: "Eduardo Nogueira (Demo)", phone: "5511991112202", stage: "agendado", lastVisit: null },
-          { id: makeId("pat"), name: "Fernanda Braga (Demo)", phone: "5511991112203", stage: "avaliado", lastVisit: `${addDaysToDateStr(todayStr, -5)}T14:00:00-03:00` },
-          { id: makeId("pat"), name: "Roberto Lemos (Demo)", phone: "5511991112204", stage: "retorno_vip", lastVisit: oldVisitDate },
-        ];
-
-        for (const dp of demoPatients) {
-          db.prepare(`
-            INSERT INTO patients (
-              id, clinic_id, name, phone, stage, estimated_value_cents, source, last_visit_at, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, 'site', ?, ?, ?)
-          `).run(dp.id, newClinicId, dp.name, dp.phone, dp.stage, firstSrv.price_cents, dp.lastVisit, nowIso, nowIso);
-        }
-
-        const pixDemo = pixKey
-          ? generatePixPayload({
-              key: pixKey,
-              keyType: pixKeyType,
-              merchantName: String(body.pixMerchantName || name).slice(0, 25),
-              merchantCity: String(city || "SAO PAULO").slice(0, 15),
-              amountCents: firstSrv.deposit_cents || 10000,
-              txid: makePixTxid("DEM"),
-              description: "Sinal Consulta Demo",
-            })
-          : { txid: "", payload: "" };
-
-        const apt1 = makeId("apt");
-        db.prepare(`
-          INSERT INTO appointments (
-            id, clinic_id, patient_id, professional_id, service_id, kind, title,
-            starts_at, ends_at, duration_min, status, price_cents, deposit_cents,
-            deposit_status, deposit_paid_at, pix_txid, pix_payload,
-            confirm_token, triage_token, confirmed_at, checked_in_at, channel, created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, 'consultation', ?, ?, ?, ?, 'waiting', ?, ?, 'paid', ?, ?, ?, ?, ?, ?, ?, 'site', ?, ?)
-        `).run(
-          apt1,
-          newClinicId,
-          demoPatients[0].id,
-          firstProfId,
-          firstSrvId,
-          firstSrv.name,
-          `${todayStr}T10:30:00-03:00`,
-          `${todayStr}T11:15:00-03:00`,
-          firstSrv.duration_min,
-          firstSrv.price_cents,
-          firstSrv.deposit_cents,
-          nowIso,
-          pixDemo.txid,
-          pixDemo.payload,
-          makeToken(12),
-          makeToken(12),
-          nowIso,
-          nowIso,
-          nowIso,
-          nowIso,
-        );
-
-        const apt2 = makeId("apt");
-        db.prepare(`
-          INSERT INTO appointments (
-            id, clinic_id, patient_id, professional_id, service_id, kind, title,
-            starts_at, ends_at, duration_min, status, price_cents, deposit_cents,
-            deposit_status, pix_txid, pix_payload, confirm_token, triage_token, channel, created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, 'consultation', ?, ?, ?, ?, 'scheduled', ?, ?, 'pending', ?, ?, ?, ?, 'site', ?, ?)
-        `).run(
-          apt2,
-          newClinicId,
-          demoPatients[1].id,
-          firstProfId,
-          firstSrvId,
-          firstSrv.name,
-          `${tomorrowStr}T09:30:00-03:00`,
-          `${tomorrowStr}T10:15:00-03:00`,
-          firstSrv.duration_min,
-          firstSrv.price_cents,
-          firstSrv.deposit_cents,
-          pixDemo.txid,
-          pixDemo.payload,
-          makeToken(12),
-          makeToken(12),
-          nowIso,
-          nowIso,
-        );
-
-        const sent5dAgo = `${addDaysToDateStr(todayStr, -5)}T15:00:00-03:00`;
-        db.prepare(`
-          INSERT INTO proposals (
-            id, clinic_id, patient_id, professional_id, token, title, summary, items_json,
-            total_cents, discount_cents, final_cents, deposit_cents, status,
-            pix_txid, pix_payload, sent_at, viewed_at, created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, 'viewed', ?, ?, ?, ?, ?, ?)
-        `).run(
-          makeId("prop"),
-          newClinicId,
-          demoPatients[2].id,
-          firstProfId,
-          makeToken(12),
-          `Protocolo Completo · ${firstSrv.name}`,
-          "Plano demonstrativo com acompanhamento de retorno e garantia de revisão.",
-          JSON.stringify([{ name: firstSrv.name, qty: 1, unit_cents: firstSrv.price_cents * 3 }]),
-          firstSrv.price_cents * 3,
-          firstSrv.price_cents * 3,
-          firstSrv.deposit_cents || 15000,
-          pixDemo.txid,
-          pixDemo.payload,
-          sent5dAgo,
-          sent5dAgo,
-          sent5dAgo,
-          nowIso,
-        );
-
-        db.prepare(`
-          INSERT INTO transactions (
-            id, clinic_id, patient_id, appointment_id, professional_id,
-            type, category, description, amount_cents, method, status,
-            pix_txid, pix_payload, due_date, paid_at, created_at
-          ) VALUES (?, ?, ?, ?, ?, 'income', 'sinal_pix', ?, ?, 'pix', 'paid', ?, ?, ?, ?, ?)
-        `).run(
-          makeId("tx"),
-          newClinicId,
-          demoPatients[0].id,
-          apt1,
-          firstProfId,
-          `Sinal Pix · ${firstSrv.name} (${demoPatients[0].name})`,
-          firstSrv.deposit_cents || 10000,
-          pixDemo.txid,
-          pixDemo.payload,
-          todayStr,
-          nowIso,
-          nowIso,
-        );
-      }
-
-      addClinicMember(db, req.user.id, newClinicId, "owner");
-      db.exec("COMMIT");
-    } catch (err) {
-      db.exec("ROLLBACK");
-      return res.status(500).json({ error: err?.message || "Erro ao clonar clínica demonstrativa." });
-    }
-    // Cópia de uma clínica pronta: já nasce configurada, sem o assistente de primeiro acesso.
-    db.prepare("UPDATE clinics SET onboarding_done_at = ? WHERE id = ?").run(new Date().toISOString(), newClinicId);
-    audit(db, req, "clinic.clone", { clinicId: newClinicId, status: 201, meta: { from: source.id } });
-
-    const baseOrigin = getBaseOrigin(req);
-    const created = db.prepare("SELECT * FROM clinics WHERE id = ? LIMIT 1").get(newClinicId);
-    const formatted = formatClinicFull(created, baseOrigin);
-    const pitchMsg =
-      `Olá! Montei uma demonstração ao vivo exclusiva para a ${formatted.name} com site de agendamento 24h, sinal no Pix e painel da recepção funcionando:\n\n` +
-      `Site: ${formatted.urls.landingUrl}\nAgendamento: ${formatted.urls.bookingUrl}\nTV Recepção: ${formatted.urls.tvUrl}`;
-
-    return res.status(201).json({
-      clinic: formatted,
-      clonedFrom: source.id,
-      clonedCounts: {
-        professionals: profIdMap.size,
-        services: srvIdMap.size,
-        sampleData: cloneSampleData,
-      },
-      pitch: {
-        landingUrl: formatted.urls.landingUrl,
-        bookingUrl: formatted.urls.bookingUrl,
-        tvUrl: formatted.urls.tvUrl,
-        whatsappPitchUrl: formatted.whatsapp ? buildWhatsAppUrl(formatted.whatsapp, pitchMsg) : "",
-        pitchMessage: pitchMsg,
-      },
-    });
-  });
-
-  router.delete("/agency/clinics/:id", (req, res) => {
-    const targetId = String(req.params.id || "").trim();
-    // Apagar exige ser DONO daquela clinica (antes qualquer usuario logado apagava qualquer uma).
-    if (getMembershipRole(db, req.user.id, targetId) !== "owner") {
-      audit(db, req, "clinic.delete_denied", { clinicId: targetId, status: 403 });
-      return res.status(403).json({ error: "Apenas o dono pode remover esta clínica.", code: "CLINIC_FORBIDDEN" });
-    }
-    const totalClinics =
-      db.prepare("SELECT COUNT(*) AS n FROM clinic_members WHERE user_id = ?").get(req.user.id)?.n || 0;
-    if (totalClinics <= 1) {
-      return res.status(400).json({
-        error: "Não é possível remover a única clínica ativa da instalação.",
-        code: "LAST_CLINIC",
-      });
-    }
-
-    const existing = db.prepare("SELECT id, name FROM clinics WHERE id = ? LIMIT 1").get(targetId);
-    if (!existing) {
-      return res.status(404).json({ error: "Clínica não encontrada.", code: "NOT_FOUND" });
-    }
-
-    const fallback = db
-      .prepare(`
-        SELECT c.id FROM clinics c
-        JOIN clinic_members m ON m.clinic_id = c.id AND m.user_id = ?
-        WHERE c.id != ? ORDER BY c.is_demo ASC, c.created_at ASC LIMIT 1
-      `)
-      .get(req.user.id, targetId);
-    db.prepare("UPDATE users SET default_clinic_id = NULL WHERE default_clinic_id = ?").run(targetId);
-    db.prepare("DELETE FROM clinics WHERE id = ?").run(targetId);
-    audit(db, req, "clinic.delete", { clinicId: targetId, status: 200, meta: { name: existing.name } });
-
-    return res.json({
-      ok: true,
-      deletedId: targetId,
-      fallbackClinicId: fallback?.id || null,
-    });
   });
 
   // =========================================================================
@@ -2954,7 +2491,7 @@ export function createGrowthAdminRouter(db) {
 
 /**
  * Router Público de Integração /api/v1/* (autenticado por API Key pls_...).
- * Ideal para ZapFlow, n8n, Make e integrações externas de clínicas e agências.
+ * Ideal para ZapFlow, n8n, Make e integrações externas da clínica.
  */
 export function createPublicApiV1Router(db) {
   const router = express.Router();

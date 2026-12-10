@@ -33,6 +33,8 @@ export function isDemoEnabled() {
 }
 
 export const DEMO_EMAIL = "admin@pulso.clinic";
+/** A única clínica de exemplo (dados fictícios), criada pelo seed. */
+export const DEMO_CLINIC_ID = "cli_sorriso";
 /** Senha que versoes antigas gravavam na conta demo. Fica aqui SO para achar e trancar essas contas. */
 export const LEGACY_DEMO_PASSWORD = "pulso2026";
 

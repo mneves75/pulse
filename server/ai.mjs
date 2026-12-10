@@ -866,8 +866,8 @@ ${settings.instructions ? `\nINSTRUÇÕES DA CLÍNICA:\n${settings.instructions}
   }
 
   /**
-   * Assistente do médico: conversa de apoio à decisão durante o atendimento.
-   * Vai para a IA só o que o médico autorizou: idade, queixa, escuta, alergias,
+   * Assistente do dentista: conversa de apoio à decisão durante o atendimento.
+   * Vai para a IA só o que o dentista autorizou: idade, queixa, alergias,
    * remédios em uso e o rascunho do SOAP. Nunca nome, CPF, telefone ou endereço.
    */
   async function assistenteMedico(clinicId, { contexto = "", messages = [], who = "" }) {

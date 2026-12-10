@@ -5,12 +5,11 @@ import { audit } from "./security.mjs";
 import { createProblemasRouter } from "./problemas.mjs";
 import { generatePixQr, makePixTxid } from "./pix.mjs";
 import { hasAccess } from "./auth.mjs";
-import { ensurePrefeiturasSchema } from "./prefeituras.mjs";
 
 /*
  * Gestão do dono: relatório do mês e contratos.
  * - Contrato de paciente: pacote ou plano. Ao ativar, as parcelas entram no Financeiro.
- * - Contrato com convênio, prefeitura ou empresa: tabela de preço por serviço, teto e
+ * - Contrato com convênio ou empresa: tabela de preço por serviço, teto e
  *   produção do mês (atendimentos marcados "pago por" este contrato).
  */
 
@@ -59,7 +58,7 @@ function addColumn(db, table, col, def) {
 }
 
 const KINDS = new Set(["paciente", "convenio"]);
-const CLIENT_TYPES = new Set(["convenio", "prefeitura", "empresa"]);
+const CLIENT_TYPES = new Set(["convenio", "empresa"]);
 const STATUSES = new Set(["rascunho", "ativo", "encerrado", "cancelado"]);
 const METHODS = new Set(["pix", "cartao_credito", "cartao_debito", "boleto", "dinheiro", "transferencia"]);
 
@@ -254,7 +253,7 @@ function nextNumber(db, clinicId) {
 
 function cleanItems(db, clinicId, raw, kind) {
   const list = Array.isArray(raw) ? raw : [];
-  const services = new Map(db.prepare("SELECT id, name, price_cents, sigtap_code FROM services WHERE clinic_id = ?").all(clinicId).map((s) => [s.id, s]));
+  const services = new Map(db.prepare("SELECT id, name, price_cents FROM services WHERE clinic_id = ?").all(clinicId).map((s) => [s.id, s]));
   const out = [];
   for (const it of list.slice(0, 60)) {
     const sid = clip(it?.serviceId, 80);
@@ -265,7 +264,6 @@ function cleanItems(db, clinicId, raw, kind) {
     out.push({
       serviceId: svc ? svc.id : null,
       name,
-      sigtapCode: svc?.sigtap_code || "",
       qty: kind === "paciente" ? Math.min(999, Math.max(1, Math.round(Number(it?.qty) || 1))) : 1,
       unitCents: cents(it?.unitCents ?? svc?.price_cents ?? 0),
     });
@@ -392,7 +390,7 @@ function readBody(db, clinic, body, current) {
   const pick = (k, fallback) => (body[k] !== undefined ? body[k] : fallback);
 
   const title = clip(pick("title", current?.title), 180);
-  if (title.length < 3) throw fail(400, "Dê um nome ao contrato (ex.: Pacote 10 sessões de fisioterapia).", "INVALID_TITLE");
+  if (title.length < 3) throw fail(400, "Dê um nome ao contrato (ex.: Tratamento ortodôntico 24 meses).", "INVALID_TITLE");
 
   let patientId = current?.patient_id || null;
   let proposalId = current?.proposal_id || null;
@@ -416,7 +414,7 @@ function readBody(db, clinic, body, current) {
   const clientType = kind === "convenio" ? clip(pick("clientType", current?.client_type || "convenio"), 20) : "";
   if (kind === "convenio" && !CLIENT_TYPES.has(clientType)) throw fail(400, "Tipo de cliente inválido.", "INVALID_CLIENT_TYPE");
   const clientName = kind === "convenio" ? clip(pick("clientName", current?.client_name), 160) : "";
-  if (kind === "convenio" && clientName.length < 2) throw fail(400, "Informe o nome do convênio, prefeitura ou empresa.", "INVALID_CLIENT");
+  if (kind === "convenio" && clientName.length < 2) throw fail(400, "Informe o nome do convênio ou empresa.", "INVALID_CLIENT");
 
   const items = body.items !== undefined ? cleanItems(db, clinic.id, body.items, kind) : safeJsonParse(current?.items_json, []);
   if (kind === "convenio" && !items.length) throw fail(400, "Coloque ao menos um serviço na tabela de preços.", "INVALID_ITEMS");
@@ -506,7 +504,6 @@ function createInstallments(db, clinic, c) {
 
 export function createGestaoRouter(db) {
   ensureGestaoSchema(db);
-  ensurePrefeiturasSchema(db);
   const router = express.Router();
   router.use(createRequireAuth(db));
   router.use(createActiveClinicMiddleware(db));
@@ -584,7 +581,7 @@ export function createGestaoRouter(db) {
   const getContract = (req) => {
     const c = db.prepare("SELECT * FROM contracts WHERE id = ? AND clinic_id = ?").get(req.params.id, req.clinic.id);
     if (!c) throw fail(404, "Contrato não encontrado.", "NOT_FOUND");
-    // Recepção fecha contrato com paciente; convênio, prefeitura e empresa são da gestão.
+    // Recepção fecha contrato com paciente; convênio e empresa são da gestão.
     if (c.kind !== "paciente" && !hasAccess(req)) throw fail(403, "Contrato de convênio fica com a gestão.", "ROLE_FORBIDDEN");
     return c;
   };
@@ -803,9 +800,6 @@ export function createGestaoRouter(db) {
       const a = db.prepare("SELECT id, service_id, starts_at FROM appointments WHERE id = ? AND clinic_id = ?").get(req.params.id, req.clinic.id);
       if (!a) throw fail(404, "Atendimento não encontrado.", "NOT_FOUND");
       const cid = req.body?.contractId ? clip(req.body.contractId, 80) : null;
-      // Nº da autorização/guia da prefeitura (vai no BPA-I, até 13 caracteres).
-      const autorizacao = req.body?.susAutorizacao !== undefined ? String(req.body.susAutorizacao || "").toUpperCase().replace(/[^0-9A-Z]/g, "") : undefined;
-      if (autorizacao !== undefined && autorizacao.length > 13) throw fail(400, "Nº da autorização: até 13 letras ou números.", "INVALID_AUTH");
       let name = "Particular";
       if (cid) {
         const c = db.prepare("SELECT id, client_name, status, starts_on, ends_on FROM contracts WHERE id = ? AND clinic_id = ? AND kind = 'convenio'").get(cid, req.clinic.id);
@@ -815,9 +809,7 @@ export function createGestaoRouter(db) {
         name = c.client_name;
       }
       db.prepare("UPDATE appointments SET contract_id = ?, updated_at = ? WHERE id = ?").run(cid, new Date().toISOString(), a.id);
-      if (autorizacao !== undefined) db.prepare("UPDATE appointments SET sus_autorizacao = ? WHERE id = ?").run(cid ? autorizacao : "", a.id);
-      const after = db.prepare("SELECT sus_autorizacao FROM appointments WHERE id = ?").get(a.id);
-      return res.json({ appointmentId: a.id, contractId: cid, payerName: name, susAutorizacao: after?.sus_autorizacao || "" });
+      return res.json({ appointmentId: a.id, contractId: cid, payerName: name });
     }),
   );
 

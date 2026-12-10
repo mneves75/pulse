@@ -1,4 +1,3 @@
-import { completarServicosSus } from "./datasus.mjs";
 import { createMidiaRouter, createMidiaStatic, ensureMidiaSchema } from "./midia.mjs";
 import { createGestaoRouter } from "./routes-gestao.mjs";
 import fs from "node:fs";
@@ -12,7 +11,6 @@ import { backfillClinicMembers, getDb, openDatabase } from "./db.mjs";
 import { createAdminRouter } from "./routes-admin.mjs";
 import { createGrowthAdminRouter, createPublicApiV1Router } from "./routes-growth.mjs";
 import { createPublicRouter } from "./routes-public.mjs";
-import { createSusAdminRouter } from "./routes-sus.mjs";
 import { createWhatsAppAdminRouter, createWhatsAppWebhookRouter } from "./routes-whatsapp.mjs";
 import { createWhatsAppService } from "./whatsapp.mjs";
 import { createAiService } from "./ai.mjs";
@@ -39,8 +37,6 @@ const DIST_DIR = path.join(PROJECT_ROOT, "dist");
 export function createApp({
   db: providedDb = null,
   dbPath = process.env.PULSO_DB_PATH,
-  susDbPath = process.env.PULSO_SUS_DB_PATH,
-  datasusDir = process.env.PULSO_DATASUS_DIR,
   autoSeed = true,
   rateLimiter = createRateLimiter(),
   silent = false,
@@ -120,11 +116,6 @@ export function createApp({
   app.use("/api/admin", createGrowthAdminRouter(db));
   app.use("/api/admin", createGestaoRouter(db));
   app.use("/api/admin/midia", createMidiaRouter(db, { midiaDir }));
-  app.use("/api/admin/sus", createSusAdminRouter(db, { susDbPath, packagesDir: datasusDir }));
-  // Base SUS indexada antes de serviço/classificação: completa uma vez, sem travar a subida.
-  setTimeout(() => {
-    try { completarServicosSus({ susDbPath, packagesDir: datasusDir, log: silent ? {} : console }); } catch (err) { if (!silent) console.warn("[pulso] Serviço/classificação SUS:", err.message); }
-  }, 1500).unref?.();
   app.use("/api/v1", createPublicApiV1Router(db));
 
   // 404 explicito para qualquer rota /api nao encontrada
@@ -198,7 +189,7 @@ export function createApp({
 <body style="font-family:system-ui,sans-serif;max-width:600px;margin:48px auto;padding:0 20px;color:#111318;">
   <h1>Pulso · Servidor ativo</h1>
   <p>A API esta rodando na porta 4320. Compile a interface com <code>npm run build</code> ou rode <code>npm run dev</code>.</p>
-  <p><a href="/api/health">/api/health</a> · <a href="/api/public/clinic/dra-helena-vilar">/api/public/clinic/dra-helena-vilar</a></p>
+  <p><a href="/api/health">/api/health</a></p>
 </body>
 </html>`);
     });
@@ -212,7 +203,7 @@ export function createApp({
         code: "INVALID_JSON",
       });
     }
-    if (err?.message === "DUPLICATE_PATIENT_CPF" || err?.message === "DUPLICATE_PATIENT_CNS") {
+    if (err?.message === "DUPLICATE_PATIENT_CPF") {
       return res.status(409).json({
         error: "Já existe um cadastro com este documento na clínica.",
         code: "DUPLICATE_PATIENT_IDENTIFIER",

@@ -1771,7 +1771,7 @@ export function createPublicRouter(db) {
         SELECT d.verify_code, d.kind, d.sha256, d.signer_name, d.signer_registry, d.icp_status, d.issued_at,
                d.canonical_payload, d.signature_b64, d.signature_alg, d.cert_subject, d.cert_issuer,
                d.cert_serial, d.cert_fingerprint256, d.cert_pem, d.signed_at,
-               c.name AS clinic_name, c.cnes AS clinic_cnes
+               c.name AS clinic_name
         FROM clinical_documents d
         JOIN clinics c ON c.id = d.clinic_id
         WHERE d.verify_code = ? LIMIT 1
@@ -1793,7 +1793,6 @@ export function createPublicRouter(db) {
       verifyCode: row.verify_code,
       kind: row.kind,
       clinicName: row.clinic_name,
-      clinicCnes: row.clinic_cnes || "",
       signerName: row.signer_name,
       signerRegistry: row.signer_registry,
       issuedAt: row.issued_at,
