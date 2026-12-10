@@ -1,5 +1,7 @@
 import crypto from "node:crypto";
+import fs from "node:fs";
 import net from "node:net";
+import path from "node:path";
 import { makeId, AUDIT_GENESIS_HASH, computeAuditEntryHash } from "./db.mjs";
 export { AUDIT_GENESIS_HASH, computeAuditEntryHash };
 
@@ -130,6 +132,19 @@ export function normalizeRateLimitIp(rawIp) {
 
 export function getRateLimitIpKey(req) {
   return normalizeRateLimitIp(getClientIp(req));
+}
+
+/** Soma o tamanho em bytes dos arquivos regulares dentro de um diretório (0 se não existir). */
+export function dirSizeBytes(dir) {
+  try {
+    let total = 0;
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (entry.isFile()) total += fs.statSync(path.join(dir, entry.name)).size;
+    }
+    return total;
+  } catch {
+    return 0;
+  }
 }
 
 // ---------------------------------------------------------------------------

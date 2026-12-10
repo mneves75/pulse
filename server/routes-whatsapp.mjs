@@ -1,3 +1,4 @@
+import path from "node:path";
 import express from "express";
 import { createActiveClinicMiddleware, createRateLimiter, createRequireAuth } from "./auth.mjs";
 import { conversationScope } from "./atendimento.mjs";
@@ -705,8 +706,10 @@ export function createWhatsAppAdminRouter(db, wa, ai, team) {
     }
     const inline = /\.(ogg|mp3|m4a|jpg|png|webp)$/.test(full);
     res.setHeader("Content-Disposition", inline ? "inline" : "attachment");
+    res.setHeader("Content-Security-Policy", "default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'; sandbox");
+    res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("Cache-Control", "private, no-store");
-    res.sendFile(full);
+    res.sendFile(path.basename(full), { root: path.dirname(full), dotfiles: "deny" });
   });
 
   return router;

@@ -41,7 +41,7 @@ function sendPatientFile(res, fp, mime, name) {
   res.setHeader("Content-Security-Policy", "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox");
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("Cache-Control", "private, no-store");
-  return res.sendFile(fp);
+  return res.sendFile(path.basename(fp), { root: path.dirname(fp), dotfiles: "deny" });
 }
 
 /** Campos que so a equipe clinica (e a gestao) enxerga. */
