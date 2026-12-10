@@ -15,7 +15,7 @@ import { fileURLToPath } from "node:url";
 import { makeId, normalizePhoneDigits } from "./db.mjs";
 import { safeFetch } from "./net-guard.mjs";
 import { decryptJson, encryptJson } from "./secrets.mjs";
-import { isProduction } from "./security.mjs";
+import { dirSizeBytes, isProduction } from "./security.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_DATA_DIR = path.resolve(__dirname, "..", "data", "whatsapp");
@@ -569,7 +569,16 @@ export function createWhatsAppService(db, { dataDir = process.env.PULSO_WHATSAPP
       return { text: `📎 ${part.fileName || "Arquivo"} (${Math.round(size / 1048576)} MB): grande demais, veja no celular`, meta: {} };
     }
     const buffer = await downloadMediaMessage(m, "buffer", {});
+    if (buffer.length > MAX_MEDIA_BYTES) {
+      return { text: `📎 ${part.fileName || "Arquivo"} (${Math.round(buffer.length / 1048576)} MB): grande demais, veja no celular`, meta: {} };
+    }
     const dir = mediaDir(clinicId);
+    const quotaBytes = Math.max(1, Number(process.env.PULSO_WA_MEDIA_QUOTA_BYTES) || 500 * 1024 * 1024);
+    if (dirSizeBytes(dir) + buffer.length > quotaBytes) {
+      const err = new Error("Cota de disco da clínica excedida para mídia do WhatsApp.");
+      err.code = "QUOTA_EXCEEDED";
+      throw err;
+    }
     fs.mkdirSync(dir, { recursive: true });
     const file = `wa_${String(m.key.id).replace(/[^\w-]/g, "").slice(0, 80)}.${MEDIA_EXT[mimetype] || "bin"}`;
     fs.writeFileSync(path.join(dir, file), buffer, { mode: 0o600 });
@@ -870,6 +879,7 @@ export function createWhatsAppService(db, { dataDir = process.env.PULSO_WHATSAPP
     insertMessage,
     handleInbound,
     sendText,
+    readIncomingMedia,
     mediaFilePath,
     checkWebhookAuth,
     verifyMetaChallenge,

@@ -43,6 +43,7 @@ export function createApp({
   whatsappDir = undefined,
   examesDir = process.env.PULSO_EXAMES_DIR || path.join(PROJECT_ROOT, "data", "exames"),
   midiaDir = process.env.PULSO_MIDIA_DIR || path.join(PROJECT_ROOT, "data", "midia"),
+  distDir = DIST_DIR,
 } = {}) {
   const db = providedDb || (dbPath ? openDatabase(dbPath) : getDb());
   if (autoSeed) {
@@ -144,14 +145,14 @@ export function createApp({
   }
 
   // Build estatico do frontend (/dist) + SPA fallback
-  if (fs.existsSync(DIST_DIR)) {
+  if (fs.existsSync(distDir)) {
     app.use(
-      express.static(DIST_DIR, {
+      express.static(distDir, {
         maxAge: "1h",
         index: false,
       }),
     );
-    const indexHtml = path.join(DIST_DIR, "index.html");
+    const indexHtml = path.join(distDir, "index.html");
     if (fs.existsSync(indexHtml)) {
       // Página pública da clínica: o título e a prévia do link já saem com o nome da clínica
       // (não "Pulso"). O painel (/admin) continua com o nome do sistema.
@@ -164,12 +165,24 @@ export function createApp({
       };
       const esc = (t) => String(t || "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
       app.get(/^\/(?!api\/).*/, (req, res) => {
+        // Barras duplicadas, /api* fora do roteador, dotfiles e caminhos com extensão são 404, nunca index.html.
+        if (req.path.startsWith("//") || /^\/+api(?:\/|;|$)/i.test(req.path) || /(^|\/)\./.test(req.path) || path.posix.extname(req.path) !== "") {
+          return res.status(404).type("text/plain").send("Nao encontrado.");
+        }
         const m = req.path.match(/^\/(?:c\/([^/]+)\/?)?$/);
-        if (!m) return res.sendFile("index.html", { root: DIST_DIR });
-        const clinic = m[1]
-          ? db.prepare("SELECT name, city, state, tagline, specialty, logo_url FROM clinics WHERE slug = ?").get(decodeURIComponent(m[1]))
+        if (!m) return res.sendFile("index.html", { root: distDir });
+        let slug = "";
+        if (m[1]) {
+          try {
+            slug = decodeURIComponent(m[1]);
+          } catch {
+            return res.status(400).type("text/plain").send("Caminho invalido.");
+          }
+        }
+        const clinic = slug
+          ? db.prepare("SELECT name, city, state, tagline, specialty, logo_url FROM clinics WHERE slug = ?").get(slug)
           : db.prepare("SELECT name, city, state, tagline, specialty, logo_url FROM clinics ORDER BY is_demo DESC, created_at ASC LIMIT 1").get();
-        if (!clinic) return res.sendFile("index.html", { root: DIST_DIR });
+        if (!clinic) return res.sendFile("index.html", { root: distDir });
         const lugar = [clinic.city, clinic.state].filter(Boolean).join("/");
         const titulo = esc(lugar ? `${clinic.name} · ${lugar}` : clinic.name);
         const desc = esc(clinic.tagline || clinic.specialty || `Agende sua consulta na ${clinic.name}.`);
