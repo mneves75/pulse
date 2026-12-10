@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { Bot, CheckCircle2, Loader2, Plus, Save, ShieldCheck, Stethoscope, Trash2, Zap } from "lucide-react";
+import { Bot, CircleCheck, LoaderCircle, Plus, Save, ShieldCheck, Stethoscope, Trash, Zap } from "lucide-react";
 import { api, ApiError, type AiProviderConfig, type AiProviderId, type AiSettings } from "../lib/api";
 
 const DIAS = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
@@ -94,7 +94,7 @@ export const AiAssistantPanel: React.FC<{ clinicId?: string; onNotice: (tone: "o
     return (
       <div className="panel">
         <p className="wa-wait">
-          <Loader2 size={16} className="wa-spin" /> Carregando…
+          <LoaderCircle size={16} className="wa-spin" /> Carregando…
         </p>
       </div>
     );
@@ -175,12 +175,12 @@ export const AiAssistantPanel: React.FC<{ clinicId?: string; onNotice: (tone: "o
           </button>
           {provider.configured && (
             <button type="button" className="btn btn-secondary" disabled={busy !== ""} onClick={() => void test()}>
-              {busy === "test" ? <Loader2 size={16} className="wa-spin" /> : <Zap size={16} />} Testar
+              {busy === "test" ? <LoaderCircle size={16} className="wa-spin" /> : <Zap size={16} />} Testar
             </button>
           )}
           {provider.configured && (
             <span className="wa-ok-inline">
-              <CheckCircle2 size={15} /> {provider.providers.find((p) => p.id === provider.provider)?.label} conectada
+              <CircleCheck size={15} /> {provider.providers.find((p) => p.id === provider.provider)?.label} conectada
             </span>
           )}
         </div>
@@ -395,7 +395,7 @@ export const AiAssistantPanel: React.FC<{ clinicId?: string; onNotice: (tone: "o
                 onClick={() => set("keywords", settings.keywords.filter((_, i) => i !== idx))}
                 aria-label="Remover palavra-chave"
               >
-                <Trash2 size={15} />
+                <Trash size={15} />
               </button>
             </div>
           ))}

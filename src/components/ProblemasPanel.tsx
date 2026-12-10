@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { Check, ChevronDown, ChevronRight, History, Plus, RotateCcw } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, RotateCcwClock, Plus, RotateCcw } from "lucide-react";
 import { api, type PatientProblem } from "../lib/api";
 import "../styles/problemas.css";
 
@@ -117,7 +117,7 @@ export const ProblemasPanel: React.FC<{
               >
                 <input className="input" placeholder="Anotar como está (ex.: melhorou depois da raspagem)" value={nota} onChange={(e) => setNota(e.target.value)} />
                 <button type="submit" className="btn btn-secondary btn-sm" disabled={!nota.trim() || busy === `n_${p.id}`}>
-                  <History size={13} /> Anotar
+                  <RotateCcwClock size={13} /> Anotar
                 </button>
               </form>
             )}

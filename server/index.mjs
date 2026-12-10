@@ -139,7 +139,7 @@ export function createApp({
   const faviconPath = path.join(PUBLIC_DIR, "favicon.svg");
   if (fs.existsSync(faviconPath)) {
     app.get("/favicon.svg", (_req, res) => {
-      res.type("image/svg+xml").sendFile(faviconPath);
+      res.type("image/svg+xml").sendFile("favicon.svg", { root: PUBLIC_DIR });
     });
   }
 
@@ -165,11 +165,11 @@ export function createApp({
       const esc = (t) => String(t || "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
       app.get(/^\/(?!api\/).*/, (req, res) => {
         const m = req.path.match(/^\/(?:c\/([^/]+)\/?)?$/);
-        if (!m) return res.sendFile(indexHtml);
+        if (!m) return res.sendFile("index.html", { root: DIST_DIR });
         const clinic = m[1]
           ? db.prepare("SELECT name, city, state, tagline, specialty, logo_url FROM clinics WHERE slug = ?").get(decodeURIComponent(m[1]))
           : db.prepare("SELECT name, city, state, tagline, specialty, logo_url FROM clinics ORDER BY is_demo DESC, created_at ASC LIMIT 1").get();
-        if (!clinic) return res.sendFile(indexHtml);
+        if (!clinic) return res.sendFile("index.html", { root: DIST_DIR });
         const lugar = [clinic.city, clinic.state].filter(Boolean).join("/");
         const titulo = esc(lugar ? `${clinic.name} · ${lugar}` : clinic.name);
         const desc = esc(clinic.tagline || clinic.specialty || `Agende sua consulta na ${clinic.name}.`);

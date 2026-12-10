@@ -1,17 +1,17 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  AlertTriangle,
+  TriangleExclamationPoint,
   Ban,
   Calendar,
   CalendarClock,
   Check,
-  CheckCircle2,
+  CircleCheck,
   ChevronLeft,
   ChevronRight,
   Clock,
   Copy,
   ExternalLink,
-  FileCheck2,
+  FileCheckCorner,
   Lock,
   MessageCircle,
   Eye,
@@ -20,10 +20,10 @@ import {
   QrCode,
   RefreshCw,
   Search,
-  ShieldAlert,
+  ShieldExclamationPoint,
   ShieldCheck,
   Sparkles,
-  Trash2,
+  Trash,
   Tv,
   UserCheck,
   UserPlus,
@@ -940,9 +940,9 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
       {toast && (
         <div className={`ag-toast is-${toast.kind}`} role="status">
           {toast.kind === "ok" ? (
-            <CheckCircle2 size={16} strokeWidth={2} />
+            <CircleCheck size={16} strokeWidth={2} />
           ) : (
-            <AlertTriangle size={16} strokeWidth={2} />
+            <TriangleExclamationPoint size={16} strokeWidth={2} />
           )}
           <span>{toast.text}</span>
           <button
@@ -1045,13 +1045,13 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
                     )}
                     {pixPending && (
                       <span className="ag-flag is-alerta">
-                        <ShieldAlert size={13} strokeWidth={2} />
+                        <ShieldExclamationPoint size={13} strokeWidth={2} />
                         Pix {formatCurrency(appt.depositCents)}
                       </span>
                     )}
                     {appt.patient?.allergies && !/^(nenhuma|nao|não|sem alergia)/i.test(appt.patient.allergies.trim()) && (
                       <span className="ag-flag is-erro" title={appt.patient.allergies}>
-                        <AlertTriangle size={13} strokeWidth={2} />
+                        <TriangleExclamationPoint size={13} strokeWidth={2} />
                         Alergia
                       </span>
                     )}
@@ -1144,7 +1144,7 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
                         disabled={isBusy}
                         onClick={() => void runTransition(appt, "completed")}
                       >
-                        <CheckCircle2 size={14} strokeWidth={2} />
+                        <CircleCheck size={14} strokeWidth={2} />
                         <span>Concluído</span>
                       </button>
                     )}
@@ -1439,7 +1439,7 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
                                           className="ag-mini-badge is-alerta"
                                           title="Sinal Pix pendente"
                                         >
-                                          <ShieldAlert size={11} /> Pix pend.
+                                          <ShieldExclamationPoint size={11} /> Pix pend.
                                         </span>
                                       )}
                                       {!consultorio && risk && !pixPending && (
@@ -1527,7 +1527,7 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
                                 )}
                                 {!consultorio && appt.depositCents > 0 && appt.depositStatus === "pending" && (
                                   <span className="ag-flag is-alerta">
-                                    <ShieldAlert size={12} /> Pix pendente (
+                                    <ShieldExclamationPoint size={12} /> Pix pendente (
                                     {formatCurrency(appt.depositCents)})
                                   </span>
                                 )}
@@ -1652,7 +1652,7 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
                               <span className="mono ag-week-time">{appt.time}</span>
                               <span className="ag-week-icons">
                                 {pixPaid && <ShieldCheck size={13} className="ag-ok-txt" aria-label="Sinal Pix pago" />}
-                                {pixPending && <ShieldAlert size={13} className="ag-risk-txt" aria-label="Sinal Pix pendente" />}
+                                {pixPending && <ShieldExclamationPoint size={13} className="ag-risk-txt" aria-label="Sinal Pix pendente" />}
                                 {isBlock && <Lock size={12} />}
                               </span>
                             </div>
@@ -1773,7 +1773,7 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
 
                     {formError && (
                       <div className="ag-form-alert" role="alert">
-                        <AlertTriangle size={16} />
+                        <TriangleExclamationPoint size={16} />
                         <div>
                           <p>{formError}</p>
                           {conflictOffer && (
@@ -2138,7 +2138,7 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
                 ) : (
                   <div className="ag-created-card">
                     <div className="ag-created-badge">
-                      <CheckCircle2 size={20} />
+                      <CircleCheck size={20} />
                       <div>
                         <strong>Agendamento gravado na agenda</strong>
                         <p>
@@ -2241,7 +2241,7 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
 
                       {appt.patient?.allergies && (
                         <div className="ag-allergy-banner" role="alert">
-                          <AlertTriangle size={16} />
+                          <TriangleExclamationPoint size={16} />
                           <div>
                             <strong>Alerta de alergia</strong>
                             <p>{appt.patient.allergies}</p>
@@ -2321,7 +2321,7 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
                               <dd>
                                 {appt.triageCompletedAt ? (
                                   <span className="ag-ok-txt">
-                                    <FileCheck2 size={14} style={{ verticalAlign: "-2px" }} />{" "}
+                                    <FileCheckCorner size={14} style={{ verticalAlign: "-2px" }} />{" "}
                                     Preenchida pelo paciente
                                   </span>
                                 ) : (
@@ -2410,7 +2410,7 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
                                 disabled={isBusy}
                                 onClick={() => void runTransition(appt, "completed")}
                               >
-                                <CheckCircle2 size={16} />
+                                <CircleCheck size={16} />
                                 <span>Concluir atendimento</span>
                               </button>
                             )}
@@ -2523,7 +2523,7 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
                           <form className="ag-form" onSubmit={(e) => void handleSaveReschedule(e)}>
                             {formError && (
                               <div className="ag-form-alert" role="alert">
-                                <AlertTriangle size={15} />
+                                <TriangleExclamationPoint size={15} />
                                 <span>{formError}</span>
                               </div>
                             )}
@@ -2617,7 +2617,7 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
                             disabled={isBusy}
                             onClick={() => void handleDeleteBlockOrAppt(appt)}
                           >
-                            <Trash2 size={16} />
+                            <Trash size={16} />
                             <span>Remover bloqueio</span>
                           </button>
                         </div>

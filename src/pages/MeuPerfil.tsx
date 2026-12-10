@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Camera, CheckCircle2, Copy, KeyRound, Lock, LogOut, Moon, ShieldCheck, Sun } from "lucide-react";
+import { Camera, CircleCheck, Copy, KeyRound, Lock, LogOut, Moon, ShieldCheck, Sun } from "lucide-react";
 import { api, type MeuPerfil as Perfil } from "../lib/api";
 import { ClinicIcon, ClinicStat } from "../components/ClinicStat";
 import { fileToBase64 } from "../components/ExamesPanel";
@@ -310,7 +310,7 @@ export const MeuPerfil: React.FC<{ theme: "light" | "dark"; onToggleTheme: () =>
 
       {msg && (
         <p className={msg.ok ? "mp2-ok" : "mp2-err"} role="status">
-          {msg.ok && <CheckCircle2 size={15} />} {msg.text}
+          {msg.ok && <CircleCheck size={15} />} {msg.text}
         </p>
       )}
 

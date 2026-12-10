@@ -1,9 +1,9 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
-  AlertTriangle,
-  CheckCircle2,
+  TriangleExclamationPoint,
+  CircleCheck,
   Copy,
-  Loader2,
+  LoaderCircle,
   LogOut,
   MessageCircle,
   QrCode,
@@ -15,7 +15,7 @@ import {
   Headset,
   KeyRound,
   UsersRound,
-  Trash2,
+  Trash,
   Wifi,
   WifiOff,
 } from "lucide-react";
@@ -315,7 +315,7 @@ export const AdminConexoes: React.FC<{ context: AdminContextResponse }> = ({ con
             >
               <span className="wa-provider-top">
                 <strong>{p.label}</strong>
-                {config?.activeProvider === id && <CheckCircle2 size={16} aria-label="Em uso" />}
+                {config?.activeProvider === id && <CircleCheck size={16} aria-label="Em uso" />}
               </span>
               <span className="wa-provider-desc">{PROVIDER_HINT[id]}</span>
               <span className={`wa-provider-tag ${p.official ? "ok" : "warn"}`}>
@@ -329,7 +329,7 @@ export const AdminConexoes: React.FC<{ context: AdminContextResponse }> = ({ con
       {info && selected === "baileys" && (
         <div className="panel wa-config">
           <div className="wa-risk">
-            <AlertTriangle size={18} />
+            <TriangleExclamationPoint size={18} />
             <p>
               O QR imita o WhatsApp Web e não tem aval da Meta. Use num número da clínica, para conversa normal com
               pacientes. Disparo em massa pode bloquear o número.
@@ -347,7 +347,7 @@ export const AdminConexoes: React.FC<{ context: AdminContextResponse }> = ({ con
             </div>
           ) : status?.provider === "baileys" && status.status === "connecting" ? (
             <p className="wa-wait">
-              <Loader2 size={16} className="wa-spin" /> Gerando QR…
+              <LoaderCircle size={16} className="wa-spin" /> Gerando QR…
             </p>
           ) : null}
 
@@ -364,7 +364,7 @@ export const AdminConexoes: React.FC<{ context: AdminContextResponse }> = ({ con
             )}
             {(status?.hasSavedSession || connected) && (
               <button type="button" className="btn btn-danger" disabled={busy} onClick={() => void handleDisconnect(true)}>
-                <Trash2 size={16} /> Sair do aparelho e apagar sessão
+                <Trash size={16} /> Sair do aparelho e apagar sessão
               </button>
             )}
           </div>

@@ -5,7 +5,7 @@ import {
   Plus,
   Save,
   Smartphone,
-  Trash2,
+  Trash,
 } from "lucide-react";
 import { api, type AdminContextResponse } from "../lib/api";
 import { navigate } from "../lib/router";
@@ -428,7 +428,7 @@ export const AdminSiteStudio: React.FC<{
                       notifySaved("Profissional removido.");
                     }}
                   >
-                    <Trash2 size={14} />
+                    <Trash size={14} />
                   </button>
                 </div>
               ))}

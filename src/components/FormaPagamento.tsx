@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Banknote, CheckCircle2, CreditCard, Landmark, QrCode, Wallet, X } from "lucide-react";
+import { Banknote, CircleCheck, CreditCard, Landmark, QrCode, Wallet, X } from "lucide-react";
 import { FORMAS_PAGAMENTO } from "../lib/pagamento";
 import { formatCurrency } from "../lib/api";
 import "../styles/forma-pagamento.css";
@@ -66,7 +66,7 @@ export const ReceberComo: React.FC<{
             }
           }}
         >
-          <CheckCircle2 size={16} /> {busy ? "Registrando…" : m ? (despesa ? "Confirmar pagamento" : "Confirmar recebimento") : "Escolha a forma"}
+          <CircleCheck size={16} /> {busy ? "Registrando…" : m ? (despesa ? "Confirmar pagamento" : "Confirmar recebimento") : "Escolha a forma"}
         </button>
       </div>
     </div>

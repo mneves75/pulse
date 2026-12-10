@@ -1,6 +1,6 @@
 import { Paginacao, usePaginacao } from "../components/Paginacao";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Download, Loader2, MessageCircle, Search, UserRound } from "lucide-react";
+import { Download, LoaderCircle, MessageCircle, Search, UserRound } from "lucide-react";
 import {
   api,
   ApiError,
@@ -277,7 +277,7 @@ export const AdminPacientes: React.FC<{ context: AdminContextResponse; onRefresh
       <div className="data-table-wrap">
         {!patients ? (
           <p className="wa-wait pc-pad">
-            <Loader2 size={16} className="wa-spin" /> Carregando…
+            <LoaderCircle size={16} className="wa-spin" /> Carregando…
           </p>
         ) : visible.length === 0 ? (
           <div className="empty-state pc-pad">
@@ -335,7 +335,7 @@ export const AdminPacientes: React.FC<{ context: AdminContextResponse; onRefresh
                         disabled={startingId === p.id || !p.phone}
                         title={p.phone ? "Abrir conversa no WhatsApp da clínica" : "Sem telefone"}
                       >
-                        {startingId === p.id ? <Loader2 size={15} className="wa-spin" /> : <MessageCircle size={15} />}
+                        {startingId === p.id ? <LoaderCircle size={15} className="wa-spin" /> : <MessageCircle size={15} />}
                         <span className="pc-hide-sm">Conversar</span>
                       </button>
                     </td>

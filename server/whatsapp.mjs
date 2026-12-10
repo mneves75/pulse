@@ -610,7 +610,6 @@ export function createWhatsAppService(db, { dataDir = process.env.PULSO_WHATSAPP
       const sock = makeWASocket({
         version,
         auth: state,
-        printQRInTerminal: false,
         logger: pino({ level: "silent" }),
         browser: ["Pulso", "Chrome", "1.0.0"],
         syncFullHistory: false,
@@ -685,8 +684,8 @@ export function createWhatsAppService(db, { dataDir = process.env.PULSO_WHATSAPP
               body = media.text;
               meta = media.meta;
             }
-            // Contas novas chegam como @lid: o numero real vem em senderPn.
-            const pnJid = remoteJid.endsWith("@lid") ? m.key.senderPn || remoteJid : remoteJid;
+            // Contas novas chegam como @lid: o numero real vem em remoteJidAlt (Baileys 7).
+            const pnJid = remoteJid.endsWith("@lid") ? m.key.remoteJidAlt || remoteJid : remoteJid;
             const phone = pnJid.replace(/[:@].+$/, "");
             handleInbound(clinicId, {
               phone,

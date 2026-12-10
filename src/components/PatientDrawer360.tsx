@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  AlertTriangle,
+  TriangleExclamationPoint,
   ArrowLeft,
   Calendar,
   Check,
@@ -14,9 +14,9 @@ import {
   Plus,
   Printer,
   Save,
-  ShieldAlert,
+  ShieldExclamationPoint,
   Stethoscope,
-  Trash2,
+  Trash,
   Wallet,
   X,
 } from "lucide-react";
@@ -739,7 +739,7 @@ export const PatientDrawer360: React.FC<{
                         Baixar dados
                       </button>
                       <button type="button" className="btn btn-secondary btn-sm" onClick={removerPaciente} title="O paciente pediu para sair do cadastro">
-                        <Trash2 size={14} />
+                        <Trash size={14} />
                         Remover
                       </button>
                     </>
@@ -761,7 +761,7 @@ export const PatientDrawer360: React.FC<{
 
               {clinical && hasRealAllergy && (
                 <div className="p360-allergy-banner" role="alert">
-                  <AlertTriangle size={16} />
+                  <TriangleExclamationPoint size={16} />
                   <span>
                     <strong>Alergia registrada:</strong> {patient?.allergies}
                   </span>
@@ -869,7 +869,7 @@ export const PatientDrawer360: React.FC<{
                 }}
               >
                 <div style={{ display: "flex", alignItems: "flex-start", gap: 10 }}>
-                  <ShieldAlert size={20} style={{ color: "#b45309", flexShrink: 0, marginTop: 2 }} />
+                  <ShieldExclamationPoint size={20} style={{ color: "#b45309", flexShrink: 0, marginTop: 2 }} />
                   <div>
                     <h3 style={{ margin: 0, fontSize: 15, fontWeight: 700 }}>
                       Prontuário fora da sua carteira profissional
@@ -1575,7 +1575,7 @@ export const PatientDrawer360: React.FC<{
                                     setDcbSuggestions((prev) => ({ ...prev, [idx]: [] }));
                                   }}
                                 >
-                                  <Trash2 size={13} />
+                                  <Trash size={13} />
                                 </button>
                               </div>
                               <div style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: 6 }}>
@@ -1948,7 +1948,7 @@ export const PatientDrawer360: React.FC<{
                               className="pulso-icon-btn"
                               onClick={() => setPropItems(propItems.filter((_, i) => i !== idx))}
                             >
-                              <Trash2 size={14} />
+                              <Trash size={14} />
                             </button>
                           )}
                         </div>

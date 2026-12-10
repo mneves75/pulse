@@ -1,24 +1,24 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  AlertCircle,
+  CircleExclamationPoint,
   ArrowLeft,
   ArrowRight,
   Calendar,
   CalendarClock,
   CalendarPlus,
   Check,
-  CheckCircle2,
+  CircleCheck,
   ClipboardCheck,
   Clock,
   Copy,
   ExternalLink,
-  Loader2,
+  LoaderCircle,
   MapPin,
   MessageCircle,
   QrCode,
   RefreshCw,
   ShieldCheck,
-  XCircle,
+  CircleX,
 } from "lucide-react";
 import { PulsoLogo } from "../components/PulsoLogo";
 import {
@@ -437,7 +437,7 @@ export const ConfirmPage: React.FC<ConfirmPageProps> = ({ token }) => {
       <div className="cl cl-pt" data-palette="azul">
         <div className="cl-pt-wrap cl-pt-wrap--narrow">
           <div className="cl-pt-sheet cl-pt-empty">
-            <Loader2 size={28} className="cl-spin" aria-hidden="true" />
+            <LoaderCircle size={28} className="cl-spin" aria-hidden="true" />
             <h1 className="cl-pt-sec-title">Carregando dados da consulta...</h1>
             <p className="cl-pt-sub">Buscando horário, profissional e status atualizado na agenda.</p>
           </div>
@@ -451,7 +451,7 @@ export const ConfirmPage: React.FC<ConfirmPageProps> = ({ token }) => {
       <div className="cl cl-pt" data-palette="azul">
         <div className="cl-pt-wrap cl-pt-wrap--narrow">
           <div className="cl-pt-sheet cl-pt-empty">
-            <AlertCircle size={32} aria-hidden="true" />
+            <CircleExclamationPoint size={32} aria-hidden="true" />
             <h1 className="cl-pt-sec-title">Link de confirmação indisponível</h1>
             <p className="cl-pt-sub">{error || "Não encontramos esta consulta."}</p>
             <button type="button" className="cl-cta" onClick={() => navigate("/")}>
@@ -521,9 +521,9 @@ export const ConfirmPage: React.FC<ConfirmPageProps> = ({ token }) => {
           </div>
           <span className={`cl-pt-status cl-pt-status--${st.tone}`}>
             {st.tone === "ok" ? (
-              <CheckCircle2 size={16} />
+              <CircleCheck size={16} />
             ) : st.tone === "err" ? (
-              <XCircle size={16} />
+              <CircleX size={16} />
             ) : (
               <Clock size={16} />
             )}
@@ -537,9 +537,9 @@ export const ConfirmPage: React.FC<ConfirmPageProps> = ({ token }) => {
             className={`cl-pt-banner cl-pt-banner--${feedback.tone}`}
           >
             {feedback.tone === "ok" ? (
-              <CheckCircle2 size={18} style={{ flex: "none", marginTop: 2 }} />
+              <CircleCheck size={18} style={{ flex: "none", marginTop: 2 }} />
             ) : (
-              <AlertCircle size={18} style={{ flex: "none", marginTop: 2 }} />
+              <CircleExclamationPoint size={18} style={{ flex: "none", marginTop: 2 }} />
             )}
             <span>{feedback.text}</span>
           </div>
@@ -655,15 +655,15 @@ export const ConfirmPage: React.FC<ConfirmPageProps> = ({ token }) => {
                         onClick={() => void handleConfirmPresence()}
                       >
                         {actionBusy === "confirm" ? (
-                          <Loader2 size={18} className="cl-spin" />
+                          <LoaderCircle size={18} className="cl-spin" />
                         ) : (
-                          <CheckCircle2 size={18} />
+                          <CircleCheck size={18} />
                         )}
                         <span>Confirmar presença em 1 clique</span>
                       </button>
                     ) : (
                       <div className="cl-pt-banner cl-pt-banner--ok" style={{ flex: "1 1 100%" }}>
-                        <CheckCircle2 size={18} style={{ flex: "none", marginTop: 2 }} />
+                        <CircleCheck size={18} style={{ flex: "none", marginTop: 2 }} />
                         <span>
                           Sua presença está confirmada
                           {appointment.confirmedAt
@@ -753,14 +753,14 @@ export const ConfirmPage: React.FC<ConfirmPageProps> = ({ token }) => {
 
                   {slotsLoading && (
                     <div className="cl-pt-banner">
-                      <Loader2 size={18} className="cl-spin" />
+                      <LoaderCircle size={18} className="cl-spin" />
                       <span>Consultando horários livres na agenda...</span>
                     </div>
                   )}
 
                   {slotsError && (
                     <div className="cl-pt-banner cl-pt-banner--err">
-                      <AlertCircle size={18} />
+                      <CircleExclamationPoint size={18} />
                       <span>{slotsError}</span>
                     </div>
                   )}
@@ -839,7 +839,7 @@ export const ConfirmPage: React.FC<ConfirmPageProps> = ({ token }) => {
                           onClick={() => void handleRescheduleSubmit()}
                         >
                           {actionBusy === "reschedule" ? (
-                            <Loader2 size={18} className="cl-spin" />
+                            <LoaderCircle size={18} className="cl-spin" />
                           ) : (
                             <RefreshCw size={18} />
                           )}
@@ -866,7 +866,7 @@ export const ConfirmPage: React.FC<ConfirmPageProps> = ({ token }) => {
                         setReschedOpen(false);
                       }}
                     >
-                      <XCircle size={15} />
+                      <CircleX size={15} />
                       <span>Não consigo comparecer — preciso cancelar</span>
                     </button>
                   ) : (
@@ -892,9 +892,9 @@ export const ConfirmPage: React.FC<ConfirmPageProps> = ({ token }) => {
                           onClick={() => void handleCancelSubmit()}
                         >
                           {actionBusy === "cancel" ? (
-                            <Loader2 size={16} className="cl-spin" />
+                            <LoaderCircle size={16} className="cl-spin" />
                           ) : (
-                            <XCircle size={16} />
+                            <CircleX size={16} />
                           )}
                           <span>Confirmar cancelamento</span>
                         </button>
@@ -991,7 +991,7 @@ export const ConfirmPage: React.FC<ConfirmPageProps> = ({ token }) => {
 
                     {appointment.depositStatus === "reported" ? (
                       <div className="cl-pt-banner cl-pt-banner--ok">
-                        <CheckCircle2 size={18} style={{ flex: "none", marginTop: 2 }} />
+                        <CircleCheck size={18} style={{ flex: "none", marginTop: 2 }} />
                         <span>
                           Recebemos seu aviso de pagamento. A recepção confirmará a baixa em breve.
                         </span>
@@ -1004,9 +1004,9 @@ export const ConfirmPage: React.FC<ConfirmPageProps> = ({ token }) => {
                         onClick={() => void handleDeclarePix()}
                       >
                         {actionBusy === "declare_pix" ? (
-                          <Loader2 size={17} className="cl-spin" />
+                          <LoaderCircle size={17} className="cl-spin" />
                         ) : (
-                          <CheckCircle2 size={17} />
+                          <CircleCheck size={17} />
                         )}
                         <span>Já paguei o Pix — avisar recepção</span>
                       </button>

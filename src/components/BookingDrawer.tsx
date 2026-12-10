@@ -6,15 +6,15 @@ import {
   CalendarCheck,
   CalendarPlus,
   Check,
-  CheckCircle2,
+  CircleCheck,
   ChevronLeft,
   ChevronRight,
   ClipboardList,
   Clock,
   Copy,
   ExternalLink,
-  Link2,
-  Loader2,
+  LinkHorizontal,
+  LoaderCircle,
   MapPin,
   MessageCircle,
   QrCode,
@@ -844,7 +844,7 @@ export const BookingDrawer: React.FC<BookingDrawerProps> = ({
 
               {slotsLoading && (
                 <div className="cl-bk-loading" role="status" aria-live="polite">
-                  <Loader2 size={20} className="cl-spin" aria-hidden="true" />
+                  <LoaderCircle size={20} className="cl-spin" aria-hidden="true" />
                   <span>Consultando horários livres reais na agenda...</span>
                 </div>
               )}
@@ -1129,7 +1129,7 @@ export const BookingDrawer: React.FC<BookingDrawerProps> = ({
             <div className="cl-bk-section cl-bk-success">
               <div className="cl-bk-success-hero">
                 <span className="cl-bk-success-badge" aria-hidden="true">
-                  <CheckCircle2 size={24} strokeWidth={2.2} />
+                  <CircleCheck size={24} strokeWidth={2.2} />
                 </span>
                 <div>
                   <strong>
@@ -1301,7 +1301,7 @@ export const BookingDrawer: React.FC<BookingDrawerProps> = ({
                       {confirmLinkCopied ? (
                         <Check size={16} strokeWidth={2.4} />
                       ) : (
-                        <Link2 size={16} strokeWidth={2} />
+                        <LinkHorizontal size={16} strokeWidth={2} />
                       )}
                     </button>
                   </div>
@@ -1411,7 +1411,7 @@ export const BookingDrawer: React.FC<BookingDrawerProps> = ({
               >
                 {submitting ? (
                   <>
-                    <Loader2 size={17} className="cl-spin" aria-hidden="true" />
+                    <LoaderCircle size={17} className="cl-spin" aria-hidden="true" />
                     <span>Reservando horário...</span>
                   </>
                 ) : (

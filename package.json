@@ -6,7 +6,7 @@
   "type": "module",
   "license": "MIT",
   "engines": {
-    "node": ">=22.13.0"
+    "node": ">=26"
   },
   "scripts": {
     "dev": "vite",
@@ -14,32 +14,33 @@
     "typecheck": "tsc --noEmit",
     "start": "node server/index.mjs",
     "demo": "node server/index.mjs --demo",
-    "test": "node scripts/run-tests.mjs"
+    "test": "node --test \"tests/unit/**/*.test.mjs\"",
+    "test:e2e": "playwright test"
   },
   "dependencies": {
-    "@fontsource-variable/manrope": "^5.3.0",
-    "@fontsource-variable/plus-jakarta-sans": "^5.2.5",
-    "@fontsource/ibm-plex-mono": "^5.2.5",
-    "@whiskeysockets/baileys": "^6.7.24",
-    "cors": "^2.8.5",
-    "express": "^5.1.0",
-    "html2pdf.js": "^0.14.0",
-    "lucide-react": "^0.511.0",
-    "pino": "^9.14.0",
-    "qrcode": "^1.5.4",
-    "react": "^19.1.0",
-    "react-dom": "^19.1.0",
-    "three": "^0.186.1"
+    "@fontsource-variable/manrope": "5.3.0",
+    "@fontsource-variable/plus-jakarta-sans": "5.3.0",
+    "@fontsource/ibm-plex-mono": "5.3.0",
+    "@whiskeysockets/baileys": "7.0.1",
+    "cors": "2.8.6",
+    "express": "5.3.0",
+    "html2pdf.js": "0.14.0",
+    "lucide-react": "1.87.0",
+    "pino": "10.4.0",
+    "qrcode": "1.5.4",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "three": "0.187.0"
   },
   "devDependencies": {
     "@playwright/test": "1.65.2",
-    "@types/node": "^22.15.0",
-    "@types/qrcode": "^1.5.5",
-    "@types/react": "^19.1.2",
-    "@types/react-dom": "^19.1.2",
-    "@types/three": "^0.186.0",
-    "@vitejs/plugin-react": "^4.4.1",
-    "typescript": "^5.8.3",
-    "vite": "^6.3.5"
+    "@types/node": "26.6.11",
+    "@types/qrcode": "1.5.6",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@types/three": "0.187.0",
+    "@vitejs/plugin-react": "6.3.1",
+    "typescript": "7.0.2",
+    "vite": "8.4.1"
   }
 }

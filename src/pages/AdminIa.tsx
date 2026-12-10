@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Bot, CheckCircle2, KeyRound, Plus, Save, Sparkles, Stethoscope, Trash2, Wallet, MessageCircle } from "lucide-react";
+import { Bot, CircleCheck, KeyRound, Plus, Save, Sparkles, Stethoscope, Trash, Wallet, MessageCircle } from "lucide-react";
 import { ClinicStat } from "../components/ClinicStat";
 import {
   api,
@@ -263,7 +263,7 @@ export const AdminIa: React.FC = () => {
 
       {msg && (
         <p className={`iac-msg ${msg.ok ? "is-ok" : "is-err"}`} role="status">
-          {msg.ok && <CheckCircle2 size={14} />} {msg.t}
+          {msg.ok && <CircleCheck size={14} />} {msg.t}
         </p>
       )}
 
@@ -366,7 +366,7 @@ export const AdminIa: React.FC = () => {
                 <Save size={14} /> {busy === a.id ? "Salvando…" : "Salvar"}
               </button>
               <button type="button" className="btn btn-ghost btn-sm" onClick={() => void apagarAgente(a)} aria-label={`Apagar ${a.name}`}>
-                <Trash2 size={14} />
+                <Trash size={14} />
               </button>
             </div>
           </section>

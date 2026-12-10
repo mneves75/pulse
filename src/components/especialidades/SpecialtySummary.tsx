@@ -1,5 +1,5 @@
 import React from "react";
-import { Smile } from "lucide-react";
+import { FaceSlightlySmiling } from "lucide-react";
 import { summarizeOdontoLines, type OdontoData } from "../../lib/especialidades";
 import "../../styles/especialidades.css";
 
@@ -11,7 +11,7 @@ export const SpecialtySummary: React.FC<{ specialtyData?: OdontoData }> = ({ spe
   return (
     <div className="esp-summary">
       <span className="esp-summary-badge">
-        <Smile size={12} /> Odontograma
+        <FaceSlightlySmiling size={12} /> Odontograma
       </span>
       <ul className="esp-summary-list">
         {lines.map((line, i) => (

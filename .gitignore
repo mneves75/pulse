@@ -18,6 +18,8 @@ scripts/popular-3-meses.mjs
 
 # Ferramentas locais
 .scratch/
+.claude/
+docs/handoffs/
 decision.tsv
 test-results/
 playwright-report/

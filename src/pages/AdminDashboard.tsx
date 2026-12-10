@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { ClinicStat } from "../components/ClinicStat";
 import {
-  AlertTriangle,
+  TriangleExclamationPoint,
   ArrowUpRight,
   CalendarClock,
   Check,

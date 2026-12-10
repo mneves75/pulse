@@ -23,8 +23,8 @@ import {
   Wallet,
   X,
   Stethoscope,
-  BarChart3,
-  FileSignature,
+  ChartColumn,
+  FilePenLine,
   Sparkles,
 } from "lucide-react";
 import { api, type AuthUser, type ClinicBrief } from "../lib/api";
@@ -130,14 +130,14 @@ const ALL_NAV_ITEMS: NavDef[] = [
     label: "Contratos",
     shortDesc: "Tratamentos parcelados e contratos com convênio",
     group: "faturamento",
-    icon: FileSignature,
+    icon: FilePenLine,
   },
   {
     id: "relatorios",
     label: "Relatórios",
     shortDesc: "O mês da clínica: atendimentos, faltas, dinheiro e equipe",
     group: "faturamento",
-    icon: BarChart3,
+    icon: ChartColumn,
   },
   {
     id: "site",

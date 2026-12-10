@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  AlertTriangle,
+  TriangleExclamationPoint,
   ChevronLeft,
   ChevronRight,
   MessageCircle,
@@ -307,7 +307,7 @@ export const AdminCrm: React.FC<{
                               <div className="crm-card-badges">
                                 {hasAllergy && (
                                   <span className="badge badge-err">
-                                    <AlertTriangle size={11} /> Alergia
+                                    <TriangleExclamationPoint size={11} /> Alergia
                                   </span>
                                 )}
                                 {(p.openProposalsCount || 0) > 0 && (

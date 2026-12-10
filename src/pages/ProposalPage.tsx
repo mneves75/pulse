@@ -1,14 +1,14 @@
 import React, { useCallback, useEffect, useState } from "react";
 import {
-  AlertCircle,
+  CircleExclamationPoint,
   ArrowLeft,
   ArrowRight,
   Calendar,
   Check,
-  CheckCircle2,
+  CircleCheck,
   Copy,
   ExternalLink,
-  Loader2,
+  LoaderCircle,
   MapPin,
   MessageCircle,
   QrCode,
@@ -200,7 +200,7 @@ export const ProposalPage: React.FC<ProposalPageProps> = ({ token }) => {
       <div className="cl cl-pt" data-palette="azul">
         <div className="cl-pt-wrap cl-pt-wrap--narrow">
           <div className="cl-pt-sheet cl-pt-empty">
-            <Loader2 size={28} className="cl-spin" aria-hidden="true" />
+            <LoaderCircle size={28} className="cl-spin" aria-hidden="true" />
             <h1 className="cl-pt-sec-title">Carregando seu plano de tratamento...</h1>
             <p className="cl-pt-sub">Montando etapas clínicas, condições e garantia.</p>
           </div>
@@ -214,7 +214,7 @@ export const ProposalPage: React.FC<ProposalPageProps> = ({ token }) => {
       <div className="cl cl-pt" data-palette="azul">
         <div className="cl-pt-wrap cl-pt-wrap--narrow">
           <div className="cl-pt-sheet cl-pt-empty">
-            <AlertCircle size={32} aria-hidden="true" />
+            <CircleExclamationPoint size={32} aria-hidden="true" />
             <h1 className="cl-pt-sec-title">Proposta indisponível</h1>
             <p className="cl-pt-sub">{error || "Não encontramos esta proposta."}</p>
             <button type="button" className="cl-cta" onClick={() => navigate("/")}>
@@ -282,7 +282,7 @@ export const ProposalPage: React.FC<ProposalPageProps> = ({ token }) => {
               isAccepted ? "cl-pt-status--ok" : "cl-pt-status--info"
             }`}
           >
-            {isAccepted ? <CheckCircle2 size={16} /> : <Calendar size={16} />}
+            {isAccepted ? <CircleCheck size={16} /> : <Calendar size={16} />}
             <span>
               {isAccepted
                 ? "Plano aceito"
@@ -296,9 +296,9 @@ export const ProposalPage: React.FC<ProposalPageProps> = ({ token }) => {
         {feedback && (
           <div role="status" className={`cl-pt-banner cl-pt-banner--${feedback.tone}`}>
             {feedback.tone === "ok" ? (
-              <CheckCircle2 size={18} style={{ flex: "none", marginTop: 2 }} />
+              <CircleCheck size={18} style={{ flex: "none", marginTop: 2 }} />
             ) : (
-              <AlertCircle size={18} style={{ flex: "none", marginTop: 2 }} />
+              <CircleExclamationPoint size={18} style={{ flex: "none", marginTop: 2 }} />
             )}
             <span>{feedback.text}</span>
           </div>
@@ -474,9 +474,9 @@ export const ProposalPage: React.FC<ProposalPageProps> = ({ token }) => {
                   onClick={() => void handleAcceptProposal()}
                 >
                   {acceptBusy ? (
-                    <Loader2 size={19} className="cl-spin" />
+                    <LoaderCircle size={19} className="cl-spin" />
                   ) : (
-                    <CheckCircle2 size={19} />
+                    <CircleCheck size={19} />
                   )}
                   <span>
                     {proposal.depositCents > 0
@@ -498,7 +498,7 @@ export const ProposalPage: React.FC<ProposalPageProps> = ({ token }) => {
                     fontWeight: 700,
                   }}
                 >
-                  <CheckCircle2 size={18} style={{ flex: "none" }} />
+                  <CircleCheck size={18} style={{ flex: "none" }} />
                   <span>
                     Plano aceito
                     {proposal.acceptedAt
@@ -646,7 +646,7 @@ export const ProposalPage: React.FC<ProposalPageProps> = ({ token }) => {
                       disabled={questionBusy}
                     >
                       {questionBusy ? (
-                        <Loader2 size={17} className="cl-spin" />
+                        <LoaderCircle size={17} className="cl-spin" />
                       ) : (
                         <Send size={17} />
                       )}
