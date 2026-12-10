@@ -1,30 +1,31 @@
 {
-  "updatedAt": "2026-12-10T14:30:00Z",
-  "revision": "776d5e2",
+  "updatedAt": "2026-12-10T14:32:00Z",
+  "revision": "d4561fd",
   "checks": {
     "unit": {
       "command": "npm test",
       "status": "pass",
       "passed": 60,
       "failed": 0,
-      "note": "após especialização odontológica"
+      "seconds": 18.4,
+      "note": "node:test paralelo em 18 arquivos"
     },
     "typecheck": {
       "command": "npm run typecheck",
       "status": "pass",
-      "seconds": 56
+      "seconds": 0.85
     },
     "build": {
       "command": "npm run build",
       "status": "pass",
-      "seconds": 23
+      "seconds": 0.88
     },
     "e2e": {
-      "command": "npx playwright test",
+      "command": "npm run test:e2e",
       "status": "pass",
       "passed": 31,
       "failed": 0,
-      "seconds": 26
+      "seconds": 50.3
     }
   }
 }
