@@ -1,7 +1,7 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { FinancePainelView } from "../components/FinancePainel";
 import { Paginacao, usePaginacao } from "../components/Paginacao";
-import { PixDaClinica } from "../components/PixDaClinica";
+import { PixDaClinica, type PixClinicaConfig } from "../components/PixDaClinica";
 import { GastosIaCard } from "../components/GastosIaCard";
 import { ReceberComo } from "../components/FormaPagamento";
 import { FORMAS_PAGAMENTO, nomeDaForma } from "../lib/pagamento";
@@ -59,10 +59,21 @@ export const AdminFinance: React.FC<{
 }> = ({ context, onRefreshContext }) => {
   const [summary, setSummary] = useState<FinanceSummary | null>(null);
   const [painel, setPainel] = useState<FinancePainel | null>(null);
-  const [txs, setTxs] = useState<FinanceTx[]>([]);
+  const [allTxs, setAllTxs] = useState<FinanceTx[]>([]);
+  const [pixConfig, setPixConfig] = useState<PixClinicaConfig | null>(null);
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState("");
   const [kindFilter, setKindFilter] = useState("");
+
+  const txs = useMemo(
+    () =>
+      allTxs.filter(
+        (t) =>
+          (!kindFilter || t.type === kindFilter) &&
+          (!statusFilter || t.status === statusFilter),
+      ),
+    [allTxs, kindFilter, statusFilter],
+  );
 
   // Novo lançamento
   const [txType, setTxType] = useState<"income" | "expense">("income");
@@ -86,24 +97,18 @@ export const AdminFinance: React.FC<{
   const loadFinance = useCallback(async () => {
     setLoading(true);
     try {
-      api.growth
-        .financePainel()
-        .then(setPainel)
-        .catch(() => setPainel(null));
-      const [sumRes, txRes] = await Promise.all([
+      const [painelRes, sumRes] = await Promise.all([
+        api.growth.financePainel().catch(() => null),
         api.growth.getFinanceSummary(),
-        api.growth.listTransactions({
-          kind: kindFilter || undefined,
-          status: statusFilter || undefined,
-          limit: 500,
-        }),
       ]);
+      setPainel(painelRes);
       setSummary((sumRes.summary as FinanceSummary) || null);
-      setTxs((txRes.transactions as FinanceTx[]) || []);
+      setAllTxs((sumRes.transactions as FinanceTx[]) || []);
+      setPixConfig((sumRes.pixConfig as PixClinicaConfig) || null);
     } finally {
       setLoading(false);
     }
-  }, [kindFilter, statusFilter]);
+  }, []);
 
   useEffect(() => {
     loadFinance();
@@ -406,7 +411,7 @@ export const AdminFinance: React.FC<{
         </div>
 
         <div style={{ display: "grid", gap: 16, alignContent: "start" }}>
-        <PixDaClinica />
+        <PixDaClinica initialConfig={pixConfig} />
         <GastosIaCard />
         <aside className="panel fin-pix" style={{ padding: 20, display: "grid", gap: 14 }}>
           <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}>
