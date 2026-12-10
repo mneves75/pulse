@@ -7,6 +7,7 @@ import express from "express";
 import { makeId } from "./db.mjs";
 import { audit } from "./security.mjs";
 import { transition } from "./estados.mjs";
+import { enforcePatientScope } from "./auth.mjs";
 
 export function ensureProblemSchema(db) {
   db.exec(`
@@ -112,12 +113,14 @@ export function createProblemasRouter(db) {
 
   router.get("/patients/:id/problemas", (req, res) => {
     if (!patientOf(req)) return res.status(404).json({ error: "Paciente não encontrado.", code: "NOT_FOUND" });
+    if (!enforcePatientScope(db, req, res, req.params.id)) return;
     backfill(db, req.clinic.id, req.params.id);
     return res.json({ problems: list(req) });
   });
 
   router.post("/patients/:id/problemas", (req, res) => {
     if (!patientOf(req)) return res.status(404).json({ error: "Paciente não encontrado.", code: "NOT_FOUND" });
+    if (!enforcePatientScope(db, req, res, req.params.id)) return;
     const label = String(req.body?.label || "").trim().slice(0, 200);
     const cidCode = String(req.body?.cidCode || "").trim().toUpperCase().slice(0, 8);
     if (label.length < 2) return res.status(400).json({ error: "Escreva o problema (ex.: dor lombar).", code: "INVALID_LABEL" });
@@ -134,6 +137,7 @@ export function createProblemasRouter(db) {
   router.patch("/patients/:id/problemas/:problemId", (req, res) => {
     const row = db.prepare("SELECT * FROM patient_problems WHERE id = ? AND clinic_id = ? AND patient_id = ?").get(req.params.problemId, req.clinic.id, req.params.id);
     if (!row) return res.status(404).json({ error: "Problema não encontrado.", code: "NOT_FOUND" });
+    if (!enforcePatientScope(db, req, res, req.params.id)) return;
     const status = req.body?.status;
     const note = String(req.body?.note || "").trim().slice(0, 400);
     if (status !== undefined && status !== "resolvido" && status !== "pendente") return res.status(400).json({ error: "Situação inválida.", code: "INVALID_STATUS" });

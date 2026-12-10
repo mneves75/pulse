@@ -86,19 +86,20 @@ test("Vetor 12: IPv6 agrupado por /64 em rotas públicas e teto por clínica; lo
     });
     assert.equal(otherSubnet.status, 404, "Outro /64 IPv6 continua passando");
 
-    // Teto por clínica com IPs distintos
+    // Teto por clínica com IPs distintos e variação de caixa na rota
     process.env.PULSO_PUBLIC_RATE_MAX = "50";
     process.env.PULSO_PUBLIC_CLINIC_RATE_MAX = "3";
     const clinicStatuses = [];
     for (let i = 1; i <= 4; i++) {
-      const r = await httpJson(`/api/public/clinic/${clinicA.slug}/book`, {
+      const targetUrl = i === 4 ? `/api/public/CLINIC/${clinicA.slug}/BOOK` : `/api/public/clinic/${clinicA.slug}/book`;
+      const r = await httpJson(targetUrl, {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-Forwarded-For": `198.51.100.${i}` },
         body: JSON.stringify({ patientName: "A" }),
       });
       clinicStatuses.push(r.status);
     }
-    assert.equal(clinicStatuses[3], 429, `Teto por clínica deve travar mesmo rodando IPv4 (${clinicStatuses.join(",")})`);
+    assert.equal(clinicStatuses[3], 429, `Teto por clínica deve travar mesmo rodando IPv4 e maiúsculas (${clinicStatuses.join(",")})`);
 
     // Outra clínica continua livre
     const clinicBOk = await httpJson(`/api/public/clinic/${clinicB.slug}/book`, {
@@ -128,7 +129,7 @@ test("Vetor 12: IPv6 agrupado por /64 em rotas públicas e teto por clínica; lo
 
 test("Vetor 4: limite por IP(/64) em falhas 404/401 de tokens públicos sem afetar consultas válidas + entropia >= 96 bits", async () => {
   const prev = process.env.PULSO_PUBLIC_TOKEN_FAIL_MAX;
-  process.env.PULSO_PUBLIC_TOKEN_FAIL_MAX = "4";
+  process.env.PULSO_PUBLIC_TOKEN_FAIL_MAX = "5";
   try {
     const ipBase = "2001:db8:dead:beef";
     // Consultas válidas em sequência não contam no limite de falhas
@@ -140,20 +141,21 @@ test("Vetor 4: limite por IP(/64) em falhas 404/401 de tokens públicos sem afet
       assert.equal((await httpJson(`/api/public/tv/${clinicA.slug}?k=${encodeURIComponent(validTvKey)}`, { headers: { "X-Forwarded-For": `${ipBase}::1` } })).status, 200);
     }
 
-    // 4 falhas em IPs distintos no mesmo /64 -> 5a tentativa cai em 429
+    // 5 falhas em IPs distintos no mesmo /64 -> 6a tentativa cai em 429 (inclusive com caixa mista)
     const badUrls = [
       "/api/public/verify-document/PLS-AAAAA-BBBBB-CCCCC-DDDDD",
       "/api/public/confirm/cfm_inexistente",
       "/api/public/triage/trg_inexistente",
       "/api/public/proposal/prop_inexistente",
       `/api/public/tv/${clinicA.slug}?k=chave-errada`,
+      "/api/public/CONFIRM/cfm_inexistente",
     ];
     const failStatuses = [];
     for (let i = 0; i < badUrls.length; i++) {
       const r = await httpJson(badUrls[i], { headers: { "X-Forwarded-For": `${ipBase}::${i + 10}` } });
       failStatuses.push(r.status);
     }
-    assert.equal(failStatuses[4], 429, `5a tentativa inválida no mesmo /64 deve retornar 429 (${failStatuses.join(",")})`);
+    assert.equal(failStatuses[5], 429, `6a tentativa inválida no mesmo /64 deve retornar 429 (${failStatuses.join(",")})`);
 
     // Outro /64 continua consultando normalmente
     const okOther = await httpJson(`/api/public/verify-document/${validVerifyCode}`, {

@@ -24,3 +24,4 @@ Plano: `docs/PLANO.md`. Estado dos checks: `tests.json`. Histórico: `CHANGELOG.
 - 2026-12-10 16:09 — PR #5 integrado. Hillclimb de performance (`docs/performance.md`).
 - 2026-12-10 16:12 — PR #6 integrado. Consolidação CSS OKLCH, Manrope Variable única, `@ui-sdk/react`, CLS ≤ 0,0009 (`docs/layout-shift.md`), `impeccable` = 0.
 - 2026-12-10 17:24 — Medição combinada integrada (`final-v2.json`): -84,7% bytes, -68,5% tempo pronto, max CLS 0,0009 (mobile) / 0,0003 (desktop), 0 erros. Poda `cccc` (82 → 79 → 81 testes após regressões da revisão Codex `gpt-6.2-sol`), 0 P0/P1 e 8 P2/P3 corrigidos. Versão congelada em `2.0.0`.
+- 2026-12-10 17:53 — Rodada 2 do gate `mneves-security`: isolamento de cadastro em reservas públicas, aplicação de `enforcePatientScope` no modo `own` em prontuário/exames/anexos/propostas e normalização de caixa/barras nos limitadores públicos. Revalidado (`spec`, 81/81 unit, `typecheck`, `build`, 31/31 E2E, `impeccable` 0, `npm audit` 0).

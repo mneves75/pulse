@@ -303,6 +303,11 @@ test("Regressao seguranca (05/12 e 09/12): nascimento preservado no book, triage
     );
 
     const { confirmToken, triageToken, id: aptId } = book.json.appointment;
+    const bookedApt = db.prepare("SELECT patient_id FROM appointments WHERE id = ?").get(aptId);
+    assert.notEqual(bookedApt.patient_id, pac.id, "reserva pública cria cadastro isolado sem reutilizar ficha por telefone");
+    const cfm = await httpJson(`/api/public/confirm/${confirmToken}`);
+    assert.equal(cfm.status, 200);
+    assert.ok(!JSON.stringify(cfm.json).includes("Carlos Real"));
     const icsValid = await httpJson(`/api/public/appointment/${confirmToken}/ics`, {
       headers: { Host: "evil.attacker.test", "X-Forwarded-Host": "evil.attacker.test" },
     });

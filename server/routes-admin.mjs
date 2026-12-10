@@ -1,7 +1,16 @@
 import nodeCrypto from "node:crypto";
 import { audit, origemDoPainel, verifyAuditChain } from "./security.mjs";
 import express from "express";
-import { createActiveClinicMiddleware, createRequireAuth, hasClinicalAccess, listClinicsForUser } from "./auth.mjs";
+import {
+  createActiveClinicMiddleware,
+  createRequireAuth,
+  enforcePatientScope,
+  getActiveBreakGlass,
+  hasClinicalAccess,
+  isRestrictedToOwnProfessional,
+  listClinicsForUser,
+  professionalCanAccessPatient,
+} from "./auth.mjs";
 import { CLINICAL_PATIENT_BODY_FIELDS } from "./fila.mjs";
 import {
   makeId,
@@ -164,37 +173,6 @@ function sanitizePrescriptionItems(raw) {
     })
     .filter((item) => item.medication.length > 0)
     .slice(0, 30);
-}
-
-function isRestrictedToOwnProfessional(req) {
-  if (req.clinic?.professional_scope !== "own") return false;
-  if (!req.professionalId) return false;
-  const a = req.clinicAccesses || new Set();
-  if (a.has("gestao") || a.has("recepcao") || a.has("enfermagem")) return false;
-  return a.has("profissional");
-}
-
-function getActiveBreakGlass(db, clinicId, userId, patientId) {
-  if (!userId || !patientId) return null;
-  return db
-    .prepare(`
-      SELECT * FROM break_glass_access
-      WHERE clinic_id = ? AND user_id = ? AND patient_id = ? AND expires_at > ?
-      ORDER BY expires_at DESC LIMIT 1
-    `)
-    .get(clinicId, userId, patientId, new Date().toISOString()) || null;
-}
-
-function professionalCanAccessPatient(db, clinicId, professionalId, patientId) {
-  if (!professionalId || !patientId) return false;
-  const hasAppt = db
-    .prepare("SELECT 1 FROM appointments WHERE clinic_id = ? AND professional_id = ? AND patient_id = ? LIMIT 1")
-    .get(clinicId, professionalId, patientId);
-  if (hasAppt) return true;
-  const hasNote = db
-    .prepare("SELECT 1 FROM clinical_notes WHERE clinic_id = ? AND professional_id = ? AND patient_id = ? LIMIT 1")
-    .get(clinicId, professionalId, patientId);
-  return Boolean(hasNote);
 }
 
 function formatClinicBrief(clinic) {
@@ -2927,7 +2905,7 @@ export function createAdminRouter(db) {
     if (!current) {
       return res.status(404).json({ error: "Paciente nao encontrado.", code: "NOT_FOUND" });
     }
-    // Convênio padrão do paciente: as consultas dele já nascem com esse "Pago por".
+    if (!enforcePatientScope(db, req, res, current.id)) return;
     if (body.contractId !== undefined) {
       let cid = body.contractId ? String(body.contractId) : null;
       if (cid && !db.prepare("SELECT 1 FROM contracts WHERE id = ? AND clinic_id = ? AND kind = 'convenio' AND status = 'ativo'").get(cid, clinic.id)) {
@@ -3544,8 +3522,7 @@ export function createAdminRouter(db) {
     if (!current) {
       return res.status(404).json({ error: "Paciente nao encontrado.", code: "NOT_FOUND" });
     }
-
-    const nowIso = new Date().toISOString();
+    if (!enforcePatientScope(db, req, res, current.id)) return;
     const nextHistory = appendStageHistory(current.stage_history_json, {
       from: current.stage,
       stage,
@@ -3906,6 +3883,7 @@ export function createAdminRouter(db) {
    */
   router.get("/patients/:id/notes/:noteId/documents", (req, res) => {
     const clinic = req.clinic;
+    if (!enforcePatientScope(db, req, res, req.params.id)) return;
     const rows = db
       .prepare(`
         SELECT * FROM clinical_documents
@@ -3958,6 +3936,7 @@ export function createAdminRouter(db) {
    */
   router.post("/patients/:id/notes/:noteId/documents", (req, res) => {
     const clinic = req.clinic;
+    if (!enforcePatientScope(db, req, res, req.params.id)) return;
     const note = db
       .prepare(`
         SELECT n.*, pr.name AS professional_name, pr.registry AS professional_registry
@@ -4231,6 +4210,7 @@ export function createAdminRouter(db) {
    */
   router.delete("/patients/:id/notes/:noteId", (req, res) => {
     const clinic = req.clinic;
+    if (!enforcePatientScope(db, req, res, req.params.id)) return;
     const current = db
       .prepare("SELECT id, status FROM clinical_notes WHERE id = ? AND patient_id = ? AND clinic_id = ? LIMIT 1")
       .get(req.params.noteId, req.params.id, clinic.id);
@@ -4372,6 +4352,7 @@ export function createAdminRouter(db) {
     const clinic = req.clinic;
     const patient = db.prepare("SELECT id FROM patients WHERE id = ? AND clinic_id = ? LIMIT 1").get(req.params.id, clinic.id);
     if (!patient) return res.status(404).json({ error: "Paciente não encontrado.", code: "NOT_FOUND" });
+    if (!enforcePatientScope(db, req, res, patient.id)) return;
     const body = req.body || {};
     const substance = String(body.substance || "").trim().slice(0, 140);
     if (substance.length < 2) return res.status(400).json({ error: "Informe a substância da alergia.", code: "INVALID_SUBSTANCE" });
@@ -4402,6 +4383,7 @@ export function createAdminRouter(db) {
     const clinic = req.clinic;
     const cur = db.prepare("SELECT * FROM patient_allergies WHERE id = ? AND patient_id = ? AND clinic_id = ? LIMIT 1").get(req.params.allergyId, req.params.id, clinic.id);
     if (!cur) return res.status(404).json({ error: "Registro de alergia não encontrado.", code: "NOT_FOUND" });
+    if (!enforcePatientScope(db, req, res, cur.patient_id)) return;
     const body = req.body || {};
     const status = ["ativo", "inativo", "descartado"].includes(String(body.status || "")) ? String(body.status) : cur.status;
     const severity = ["leve", "moderada", "grave"].includes(String(body.severity || "")) ? String(body.severity) : cur.severity;
@@ -4428,6 +4410,7 @@ export function createAdminRouter(db) {
     const clinic = req.clinic;
     const patient = db.prepare("SELECT id FROM patients WHERE id = ? AND clinic_id = ? LIMIT 1").get(req.params.id, clinic.id);
     if (!patient) return res.status(404).json({ error: "Paciente não encontrado.", code: "NOT_FOUND" });
+    if (!enforcePatientScope(db, req, res, patient.id)) return;
     const body = req.body || {};
     const name = String(body.name || "").trim().slice(0, 160);
     if (name.length < 2) return res.status(400).json({ error: "Informe o nome do medicamento.", code: "INVALID_MEDICATION" });
@@ -4459,6 +4442,7 @@ export function createAdminRouter(db) {
     const clinic = req.clinic;
     const cur = db.prepare("SELECT * FROM patient_medications WHERE id = ? AND patient_id = ? AND clinic_id = ? LIMIT 1").get(req.params.medId, req.params.id, clinic.id);
     if (!cur) return res.status(404).json({ error: "Medicamento não encontrado.", code: "NOT_FOUND" });
+    if (!enforcePatientScope(db, req, res, cur.patient_id)) return;
     const body = req.body || {};
     const status = ["ativo", "suspenso", "concluido"].includes(String(body.status || "")) ? String(body.status) : cur.status;
     const dosage = body.dosage !== undefined ? String(body.dosage).trim().slice(0, 80) : cur.dosage;
@@ -4496,11 +4480,12 @@ export function createAdminRouter(db) {
       params.push(statusFilter);
     }
     if (patientId) {
+      if (!enforcePatientScope(db, req, res, patientId)) return;
       conditions.push("pr.patient_id = ?");
       params.push(patientId);
     }
 
-    const rows = db
+    let rows = db
       .prepare(`
         SELECT pr.*, p.name AS patient_name, p.phone AS patient_phone, prof.name AS professional_name
         FROM proposals pr
@@ -4510,6 +4495,13 @@ export function createAdminRouter(db) {
         ORDER BY pr.created_at DESC
       `)
       .all(...params);
+    if (!patientId && isRestrictedToOwnProfessional(req)) {
+      rows = rows.filter(
+        (r) =>
+          professionalCanAccessPatient(db, clinic.id, req.professionalId, r.patient_id) ||
+          getActiveBreakGlass(db, clinic.id, req.user?.id, r.patient_id),
+      );
+    }
 
     return res.json({
       proposals: rows.map((r) => formatProposal(r, baseOrigin)),
@@ -4531,6 +4523,7 @@ export function createAdminRouter(db) {
       if (!patient) {
         return res.status(404).json({ error: "Paciente nao encontrado.", code: "NOT_FOUND" });
       }
+      if (!enforcePatientScope(db, req, res, patient.id)) return;
 
       const title = String(body.title || "").trim();
       if (title.length < 3) {

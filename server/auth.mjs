@@ -1226,3 +1226,75 @@ export function createAuthRouter(db, { rateLimiter = createRateLimiter() } = {})
 
   return router;
 }
+
+/** Retorna true quando o usuário está restrito à própria carteira profissional (`professional_scope = 'own'`). */
+export function isRestrictedToOwnProfessional(req) {
+  if (req.clinic?.professional_scope !== "own") return false;
+  if (!req.professionalId) return false;
+  const a = req.clinicAccesses || new Set();
+  if (a.has("gestao") || a.has("recepcao") || a.has("enfermagem")) return false;
+  return a.has("profissional");
+}
+
+/** Busca acesso emergencial (break-glass) ativo para usuário+paciente na clínica. */
+export function getActiveBreakGlass(db, clinicId, userId, patientId) {
+  if (!userId || !patientId) return null;
+  return (
+    db
+      .prepare(`
+        SELECT * FROM break_glass_access
+        WHERE clinic_id = ? AND user_id = ? AND patient_id = ? AND expires_at > ?
+        ORDER BY expires_at DESC LIMIT 1
+      `)
+      .get(clinicId, userId, patientId, new Date().toISOString()) || null
+  );
+}
+
+/** Verifica se o profissional já tem consulta ou evolução vinculada ao paciente. */
+export function professionalCanAccessPatient(db, clinicId, professionalId, patientId) {
+  if (!professionalId || !patientId) return false;
+  const hasAppt = db
+    .prepare("SELECT 1 FROM appointments WHERE clinic_id = ? AND professional_id = ? AND patient_id = ? LIMIT 1")
+    .get(clinicId, professionalId, patientId);
+  if (hasAppt) return true;
+  const hasNote = db
+    .prepare("SELECT 1 FROM clinical_notes WHERE clinic_id = ? AND professional_id = ? AND patient_id = ? LIMIT 1")
+    .get(clinicId, professionalId, patientId);
+  return Boolean(hasNote);
+}
+
+/**
+ * Garante a política de carteira `own` + break-glass auditado em qualquer rota clínica por paciente.
+ * Retorna `true` se permitido; se negado, responde HTTP 403 e retorna `false`.
+ */
+export function enforcePatientScope(db, req, res, patientId, { professionalId = req.professionalId, auditDeny = true, auditBreakGlass = false } = {}) {
+  if (!isRestrictedToOwnProfessional(req) || !patientId) return true;
+  const clinicId = req.clinic?.id;
+  if (professionalCanAccessPatient(db, clinicId, professionalId, patientId)) return true;
+  const bg = getActiveBreakGlass(db, clinicId, req.user?.id, patientId);
+  if (bg) {
+    if (auditBreakGlass) {
+      audit(db, req, "patient.read_break_glass", {
+        userId: req.user?.id,
+        clinicId,
+        status: 200,
+        meta: { patientId, breakGlassId: bg.id, expiresAt: bg.expires_at },
+      });
+    }
+    return true;
+  }
+  if (auditDeny) {
+    audit(db, req, "patient.read_denied_scope", {
+      userId: req.user?.id,
+      clinicId,
+      status: 403,
+      meta: { patientId, professionalId },
+    });
+  }
+  res.status(403).json({
+    error: "Paciente fora da sua carteira profissional. Utilize o acesso emergencial (break-glass) com justificativa auditada se necessário.",
+    code: "PROFESSIONAL_SCOPE_RESTRICTED",
+    breakGlassAvailable: true,
+  });
+  return false;
+}

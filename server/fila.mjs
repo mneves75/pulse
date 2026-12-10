@@ -10,7 +10,16 @@ import express from "express";
 import { ESPECIALIDADE_PADRAO, especialidadeOdonto } from "./especialidades-odonto.mjs";
 import fs from "node:fs";
 import path from "node:path";
-import { hasAccess, hasClinicalAccess, parseAccesses, ACCESSES } from "./auth.mjs";
+import {
+  ACCESSES,
+  enforcePatientScope,
+  getActiveBreakGlass,
+  hasAccess,
+  hasClinicalAccess,
+  isRestrictedToOwnProfessional,
+  parseAccesses,
+  professionalCanAccessPatient,
+} from "./auth.mjs";
 import { hashPassword, makeId, normalizePhoneDigits, safeJsonParse } from "./db.mjs";
 import { audit, hasNonStringField, isPlainObject } from "./security.mjs";
 import { generatePixQr, makePixTxid } from "./pix.mjs";
@@ -438,6 +447,7 @@ export function createFilaRouter(db, { requireAuth, activeClinic, examesDir, ai 
     if (!podeUsarIa(req)) return deny(res, "O assistente de IA não está liberado para o seu acesso.");
     const a = getAppt(req);
     if (!a) return res.status(404).json({ error: "Atendimento não encontrado.", code: "NOT_FOUND" });
+    if (a.patient_id && !enforcePatientScope(db, req, res, a.patient_id)) return;
     const perm = ai.getSettings(req.clinic.id).permissoes.medico;
     let contexto = "";
     if (perm.dadosDaConsulta && req.body?.incluirConsulta !== false) {
@@ -787,8 +797,10 @@ export function createFilaRouter(db, { requireAuth, activeClinic, examesDir, ai 
     const where = ["e.clinic_id = ?"];
     const args = [req.clinic.id];
     if (req.query.patientId) {
+      const pid = String(req.query.patientId);
+      if (!enforcePatientScope(db, req, res, pid)) return;
       where.push("e.patient_id = ?");
-      args.push(String(req.query.patientId));
+      args.push(pid);
     }
     if (EXAM_STATUSES.includes(String(req.query.status))) {
       where.push("e.status = ?");
@@ -796,7 +808,15 @@ export function createFilaRouter(db, { requireAuth, activeClinic, examesDir, ai 
     } else if (req.query.open === "1") {
       where.push("e.status != 'entregue'");
     }
-    const rows = db.prepare(`${EXAM_SELECT} WHERE ${where.join(" AND ")} ORDER BY e.requested_at DESC LIMIT 300`).all(...args);
+    let rows = db.prepare(`${EXAM_SELECT} WHERE ${where.join(" AND ")} ORDER BY e.requested_at DESC LIMIT 300`).all(...args);
+    if (!req.query.patientId && isRestrictedToOwnProfessional(req)) {
+      rows = rows.filter(
+        (e) =>
+          !e.patient_id ||
+          professionalCanAccessPatient(db, req.clinic.id, req.professionalId, e.patient_id) ||
+          getActiveBreakGlass(db, req.clinic.id, req.user?.id, e.patient_id),
+      );
+    }
     return res.json({ exams: rows.map((e) => formatExam(e, req)) });
   });
 
@@ -808,6 +828,7 @@ export function createFilaRouter(db, { requireAuth, activeClinic, examesDir, ai 
     }
     const patient = db.prepare("SELECT id FROM patients WHERE id = ? AND clinic_id = ?").get(String(body.patientId || ""), req.clinic.id);
     if (!patient) return res.status(404).json({ error: "Paciente não encontrado.", code: "NOT_FOUND" });
+    if (!enforcePatientScope(db, req, res, patient.id)) return;
     const names = (Array.isArray(body.names) ? body.names : [body.name])
       .map((n) => cleanText(n, 120))
       .filter(Boolean)
@@ -829,6 +850,7 @@ export function createFilaRouter(db, { requireAuth, activeClinic, examesDir, ai 
     if (!hasAccess(req, "recepcao", "enfermagem", "profissional")) return deny(res);
     const e = getExam(req);
     if (!e) return res.status(404).json({ error: "Exame não encontrado.", code: "NOT_FOUND" });
+    if (!enforcePatientScope(db, req, res, e.patient_id)) return;
     const nextStatus = transition("exam", e.status, "arrive", {
       message: "Este exame já foi entregue.",
       code: "INVALID_STATE",
@@ -860,6 +882,7 @@ export function createFilaRouter(db, { requireAuth, activeClinic, examesDir, ai 
     if (!hasClinicalAccess(req)) return deny(res, "O resultado do exame é visto pela equipe clínica.");
     const e = getExam(req);
     if (!e || !e.file_path) return res.status(404).json({ error: "Sem arquivo.", code: "NOT_FOUND" });
+    if (!enforcePatientScope(db, req, res, e.patient_id)) return;
     const root = path.resolve(examesDir);
     const fp = path.resolve(e.file_path);
     if (!fp.startsWith(root + path.sep) || !fs.existsSync(fp)) return res.status(404).json({ error: "Arquivo não encontrado.", code: "NOT_FOUND" });
@@ -886,6 +909,7 @@ export function createFilaRouter(db, { requireAuth, activeClinic, examesDir, ai 
   router.get("/anexos", (req, res) => {
     if (!hasClinicalAccess(req)) return deny(res, "Anexos do atendimento são vistos pela equipe clínica.");
     const patientId = String(req.query.patientId || "");
+    if (!enforcePatientScope(db, req, res, patientId)) return;
     const rows = db.prepare("SELECT * FROM anexos WHERE clinic_id = ? AND patient_id = ? ORDER BY created_at DESC LIMIT 200").all(req.clinic.id, patientId);
     return res.json({ anexos: rows.map((a) => ({ ...formatAnexo(a), mine: a.created_by_user === req.user.id })) });
   });
@@ -898,6 +922,7 @@ export function createFilaRouter(db, { requireAuth, activeClinic, examesDir, ai 
     }
     const patient = db.prepare("SELECT id FROM patients WHERE id = ? AND clinic_id = ?").get(String(body.patientId || ""), req.clinic.id);
     if (!patient) return res.status(404).json({ error: "Paciente não encontrado.", code: "NOT_FOUND" });
+    if (!enforcePatientScope(db, req, res, patient.id)) return;
     const appt = body.appointmentId
       ? db.prepare("SELECT id FROM appointments WHERE id = ? AND clinic_id = ? AND patient_id = ?").get(String(body.appointmentId), req.clinic.id, patient.id)
       : null;
@@ -926,6 +951,7 @@ export function createFilaRouter(db, { requireAuth, activeClinic, examesDir, ai 
     if (!hasClinicalAccess(req)) return deny(res, "Anexos do atendimento são vistos pela equipe clínica.");
     const a = getAnexo(req);
     if (!a) return res.status(404).json({ error: "Anexo não encontrado.", code: "NOT_FOUND" });
+    if (!enforcePatientScope(db, req, res, a.patient_id)) return;
     const root = path.resolve(anexosRoot);
     const fp = path.resolve(a.file_path);
     if (!fp.startsWith(root + path.sep) || !fs.existsSync(fp)) return res.status(404).json({ error: "Arquivo não encontrado.", code: "NOT_FOUND" });
@@ -936,6 +962,7 @@ export function createFilaRouter(db, { requireAuth, activeClinic, examesDir, ai 
     if (!hasClinicalAccess(req)) return deny(res);
     const a = getAnexo(req);
     if (!a) return res.status(404).json({ error: "Anexo não encontrado.", code: "NOT_FOUND" });
+    if (!enforcePatientScope(db, req, res, a.patient_id)) return;
     if (a.created_by_user !== req.user.id && !hasAccess(req, "gestao")) return deny(res, "Só quem anexou ou a gestão apaga este arquivo.");
     db.prepare("DELETE FROM anexos WHERE id = ?").run(a.id);
     const fp = path.resolve(a.file_path);
@@ -947,6 +974,9 @@ export function createFilaRouter(db, { requireAuth, activeClinic, examesDir, ai 
   /** Profissional avalia: o resultado fica no prontuario; a recepcao recebe so o recado e o que fazer. */
   router.post("/exames/:id/avaliar", (req, res) => {
     if (!hasAccess(req, "profissional")) return deny(res);
+    const ePre = getExam(req);
+    if (!ePre) return res.status(404).json({ error: "Exame não encontrado.", code: "NOT_FOUND" });
+    if (!enforcePatientScope(db, req, res, ePre.patient_id)) return;
     const ts = nowIso();
     const resTx = withImmediateTx(db, () => {
       const e = getExam(req);
@@ -990,6 +1020,7 @@ export function createFilaRouter(db, { requireAuth, activeClinic, examesDir, ai 
     if (!hasAccess(req, "profissional")) return deny(res, "Apenas o profissional clínico confirma ciência de valor crítico.");
     const e = getExam(req);
     if (!e) return res.status(404).json({ error: "Exame não encontrado.", code: "NOT_FOUND" });
+    if (!enforcePatientScope(db, req, res, e.patient_id)) return;
     const ts = nowIso();
     const note = cleanText(req.body?.note, 400);
     db.prepare("UPDATE exames SET is_critical = 1, acknowledged_by = ?, acknowledged_at = ?, ack_note = ? WHERE id = ?").run(
@@ -1009,6 +1040,9 @@ export function createFilaRouter(db, { requireAuth, activeClinic, examesDir, ai 
 
   router.post("/exames/:id/entregue", (req, res) => {
     if (!hasAccess(req, "recepcao")) return deny(res);
+    const ePre = getExam(req);
+    if (!ePre) return res.status(404).json({ error: "Exame não encontrado.", code: "NOT_FOUND" });
+    if (!enforcePatientScope(db, req, res, ePre.patient_id)) return;
     const ts = nowIso();
     const resTx = withImmediateTx(db, () => {
       const e = getExam(req);

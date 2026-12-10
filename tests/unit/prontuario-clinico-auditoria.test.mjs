@@ -191,15 +191,29 @@ test("Fase 3 — Escopo de visibilidade profissional (own) + break-glass auditad
   assert.equal(setOwn.json.professionalScope, "own");
 
   try {
-    // Dentista não lista nem abre paciente fora da sua carteira
+    // Dentista não lista nem abre paciente ou rotas clínicas fora da sua carteira
     const listOwn = await httpJson("/api/admin/patients", { headers: P });
     assert.equal(listOwn.status, 200);
     assert.ok(!(listOwn.json.patients || []).some((p) => p.id === patId), "paciente sem vínculo não deve aparecer");
 
-    const denied = await httpJson(`/api/admin/patients/${patId}`, { headers: P });
-    assert.equal(denied.status, 403, denied.text);
-    assert.equal(denied.json.code, "PROFESSIONAL_SCOPE_RESTRICTED");
-    assert.equal(denied.json.breakGlassAvailable, true);
+    for (const [method, url, body] of [
+      ["GET", `/api/admin/patients/${patId}`],
+      ["PATCH", `/api/admin/patients/${patId}`, { email: "bloqueado@teste.com" }],
+      ["GET", `/api/admin/exames?patientId=${patId}`],
+      ["GET", `/api/admin/anexos?patientId=${patId}`],
+      ["GET", `/api/admin/patients/${patId}/problemas`],
+      ["POST", `/api/admin/patients/${patId}/allergies`, { substance: "Dipirona" }],
+      ["POST", `/api/admin/patients/${patId}/medications`, { name: "Amoxicilina" }],
+    ]) {
+      const denied = await httpJson(url, {
+        method,
+        headers: P,
+        body: body ? JSON.stringify(body) : undefined,
+      });
+      assert.equal(denied.status, 403, `${method} ${url}: ${denied.text}`);
+      assert.equal(denied.json.code, "PROFESSIONAL_SCOPE_RESTRICTED");
+      assert.equal(denied.json.breakGlassAvailable, true);
+    }
 
     // Break-glass exige justificativa >= 10 chars
     const shortReason = await httpJson(`/api/admin/patients/${patId}/break-glass`, {
@@ -209,7 +223,7 @@ test("Fase 3 — Escopo de visibilidade profissional (own) + break-glass auditad
     });
     assert.equal(shortReason.status, 400);
 
-    // Break-glass válido libera leitura temporária e grava auditoria
+    // Break-glass válido libera leitura e escrita clínica temporária e grava auditoria
     const bg = await httpJson(`/api/admin/patients/${patId}/break-glass`, {
       method: "POST",
       headers: P,
@@ -221,6 +235,25 @@ test("Fase 3 — Escopo de visibilidade profissional (own) + break-glass auditad
     const allowed = await httpJson(`/api/admin/patients/${patId}`, { headers: P });
     assert.equal(allowed.status, 200, allowed.text);
     assert.equal(allowed.json.breakGlass?.active, true);
+    assert.equal((await httpJson(`/api/admin/exames?patientId=${patId}`, { headers: P })).status, 200);
+    assert.equal((await httpJson(`/api/admin/anexos?patientId=${patId}`, { headers: P })).status, 200);
+    assert.equal((await httpJson(`/api/admin/patients/${patId}/problemas`, { headers: P })).status, 200);
+    assert.equal(
+      (await httpJson(`/api/admin/patients/${patId}/allergies`, {
+        method: "POST",
+        headers: P,
+        body: JSON.stringify({ substance: "Dipirona" }),
+      })).status,
+      201,
+    );
+    assert.equal(
+      (await httpJson(`/api/admin/patients/${patId}/medications`, {
+        method: "POST",
+        headers: P,
+        body: JSON.stringify({ name: "Amoxicilina" }),
+      })).status,
+      201,
+    );
 
     const auditActions = db
       .prepare("SELECT action FROM audit_log WHERE action IN ('clinic.visibility.updated', 'patient.read_denied_scope', 'patient.break_glass', 'patient.read_break_glass')")

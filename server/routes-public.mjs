@@ -461,9 +461,13 @@ function linkAindaVale(row) {
  * 20 a cada 15 min (PULSO_PUBLIC_RATE_MAX) e teto por clínica (PULSO_PUBLIC_CLINIC_RATE_MAX).
  * O webhook do WhatsApp tem limite próprio de falhas.
  */
-const ROTAS_QUE_GRAVAM = [/^\/clinic\/[^/]+\/book\/?$/, /^\/(confirm|triage|proposal)\/[^/]+\/?$/];
-const ROTAS_TOKEN_GET = /^\/(?:confirm\/[^/]+|triage\/[^/]+|proposal\/[^/]+|appointment\/[^/]+\/ics|tv\/[^/]+|verify-document\/[^/]+)\/?$/;
+const ROTAS_QUE_GRAVAM = [/^\/clinic\/[^/]+\/book\/?$/i, /^\/(confirm|triage|proposal)\/[^/]+\/?$/i];
+const ROTAS_TOKEN_GET = /^\/(?:confirm\/[^/]+|triage\/[^/]+|proposal\/[^/]+|appointment\/[^/]+\/ics|tv\/[^/]+|verify-document\/[^/]+)\/?$/i;
 const JANELA_PUBLICA_MS = 15 * 60 * 1000;
+
+function normalizePublicPath(raw) {
+  return String(raw || "").replace(/\/+/g, "/");
+}
 
 function safeDecodeParam(raw) {
   try {
@@ -474,14 +478,15 @@ function safeDecodeParam(raw) {
 }
 
 function resolveClinicIdForPublicWrite(db, reqPath) {
-  const book = reqPath.match(/^\/clinic\/([^/]+)\/book\/?$/);
+  const norm = normalizePublicPath(reqPath);
+  const book = norm.match(/^\/clinic\/([^/]+)\/book\/?$/i);
   if (book) return findClinicBySlugOrDefault(db, safeDecodeParam(book[1]))?.id || null;
-  const apt = reqPath.match(/^\/(confirm|triage)\/([^/]+)\/?$/);
+  const apt = norm.match(/^\/(confirm|triage)\/([^/]+)\/?$/i);
   if (apt) {
-    const col = apt[1] === "triage" ? "triage_token" : "confirm_token";
+    const col = apt[1].toLowerCase() === "triage" ? "triage_token" : "confirm_token";
     return db.prepare(`SELECT clinic_id FROM appointments WHERE ${col} = ? LIMIT 1`).get(safeDecodeParam(apt[2]))?.clinic_id || null;
   }
-  const prop = reqPath.match(/^\/proposal\/([^/]+)\/?$/);
+  const prop = norm.match(/^\/proposal\/([^/]+)\/?$/i);
   if (prop) return db.prepare("SELECT clinic_id FROM proposals WHERE token = ? LIMIT 1").get(safeDecodeParam(prop[1]))?.clinic_id || null;
   return null;
 }
@@ -504,11 +509,14 @@ function criarLimitePublico(db) {
     },
   });
   return (req, res, next) => {
-    if (req.method !== "POST" || !ROTAS_QUE_GRAVAM.some((r) => r.test(req.path))) return next();
+    const method = String(req.method || "GET").toUpperCase();
+    if (["GET", "HEAD", "OPTIONS"].includes(method)) return next();
+    const normPath = normalizePublicPath(req.path);
+    if (!ROTAS_QUE_GRAVAM.some((r) => r.test(normPath)) && method !== "POST") return next();
     const ipKey = getRateLimitIpKey(req);
     const ipGate = ipLimiter.check(ipKey);
     if (!ipGate.allowed) return sendPublicRateLimit(res, ipGate.retryAfterSec);
-    const clinicId = resolveClinicIdForPublicWrite(db, req.path);
+    const clinicId = resolveClinicIdForPublicWrite(db, normPath);
     if (clinicId) {
       const clinicGate = clinicLimiter.check(clinicId);
       if (!clinicGate.allowed) return sendPublicRateLimit(res, clinicGate.retryAfterSec);
@@ -526,7 +534,8 @@ function criarLimiteFalhasToken() {
     maxAttempts: () => Math.max(1, Number(process.env.PULSO_PUBLIC_TOKEN_FAIL_MAX) || 30),
   });
   return (req, res, next) => {
-    if (req.method !== "GET" || !ROTAS_TOKEN_GET.test(req.path)) return next();
+    const normPath = normalizePublicPath(req.path);
+    if (String(req.method || "").toUpperCase() !== "GET" || !ROTAS_TOKEN_GET.test(normPath)) return next();
     const ipKey = getRateLimitIpKey(req);
     const gate = failLimiter.check(ipKey);
     if (!gate.allowed) return sendPublicRateLimit(res, gate.retryAfterSec);
@@ -766,93 +775,54 @@ export function createPublicRouter(db) {
           });
         }
 
-        // Busca paciente existente pelo telefone normalizado dentro da clinica
-        const existingPatients = db
-          .prepare("SELECT * FROM patients WHERE clinic_id = ?")
-          .all(clinic.id);
-        const matchedPatient = existingPatients.find(
-          (p) => normalizePhoneDigits(p.phone) === patientPhone,
-        );
+        // Agendamento público nunca vincula nem edita ficha pré-existente por telefone não verificado:
+        // cria registro próprio da reserva; se o telefone já existir, apenas sinaliza no histórico para a recepção.
+        const phoneAlreadyExists = db
+          .prepare("SELECT phone FROM patients WHERE clinic_id = ?")
+          .all(clinic.id)
+          .some((p) => normalizePhoneDigits(p.phone) === patientPhone);
+        const cpfDigits = String(patientCpf || "").replace(/\D/g, "");
+        const safeBookingCpf =
+          cpfDigits.length === 11 &&
+          db
+            .prepare("SELECT cpf FROM patients WHERE clinic_id = ? AND cpf != ''")
+            .all(clinic.id)
+            .some((p) => String(p.cpf || "").replace(/\D/g, "") === cpfDigits)
+            ? ""
+            : patientCpf;
 
-        if (matchedPatient) {
-          patientId = matchedPatient.id;
-          const history = safeJsonParse(matchedPatient.stage_history_json, []);
-          let nextStage = matchedPatient.stage;
-          if (["lead_site", "contacted"].includes(matchedPatient.stage)) {
-            nextStage = "scheduled";
-            history.push({
-              stage: "scheduled",
-              at: nowIso,
-              note: `Agendou ${service.name} pelo site`,
-            });
-          }
-          // Quem agenda pelo site não está logado: só completa o que a ficha ainda não tem.
-          // Nome, e-mail, CPF e nascimento de quem já é paciente nunca são trocados daqui.
-          if (patientName && patientName.toLowerCase() !== String(matchedPatient.name || "").trim().toLowerCase()) {
-            history.push({ stage: nextStage, at: nowIso, note: `Agendou pelo site com o nome "${patientName.slice(0, 80)}"` });
-          }
-          db.prepare(`
-            UPDATE patients
-            SET name = CASE WHEN TRIM(COALESCE(name, '')) = '' THEN ? ELSE name END,
-                phone = CASE WHEN TRIM(COALESCE(phone, '')) = '' THEN ? ELSE phone END,
-                email = CASE WHEN ? != '' AND TRIM(COALESCE(email, '')) = '' THEN ? ELSE email END,
-                cpf = CASE WHEN ? != '' AND TRIM(COALESCE(cpf, '')) = '' THEN ? ELSE cpf END,
-                birth_date = CASE WHEN ? != '' AND TRIM(COALESCE(birth_date, '')) = '' THEN ? ELSE birth_date END,
-                chief_complaint = CASE WHEN ? != '' THEN ? ELSE chief_complaint END,
-                stage = ?,
-                estimated_value_cents = MAX(estimated_value_cents, ?),
-                stage_history_json = ?,
-                updated_at = ?
-            WHERE id = ?
-          `).run(
-            patientName,
-            patientPhoneRaw,
-            patientEmail,
-            patientEmail,
-            patientCpf,
-            patientCpf,
-            patientBirthDate,
-            patientBirthDate,
-            chiefComplaint,
-            chiefComplaint,
-            nextStage,
-            service.price_cents,
-            JSON.stringify(history),
-            nowIso,
-            patientId,
-          );
-        } else {
-          patientId = makeId("pat");
-          const stageHistory = [
-            {
-              stage: "scheduled",
-              at: nowIso,
-              note: `Agendamento online · ${service.name}`,
-            },
-          ];
-          db.prepare(`
-            INSERT INTO patients (
-              id, clinic_id, name, phone, email, cpf, birth_date, stage,
-              estimated_value_cents, source, utm_source, utm_campaign,
-              chief_complaint, stage_history_json, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, 'scheduled', ?, 'site', ?, ?, ?, ?, ?, ?)
-          `).run(
-            patientId,
-            clinic.id,
-            patientName,
-            patientPhoneRaw,
-            patientEmail,
-            patientCpf,
-            patientBirthDate,
-            service.price_cents,
-            utmSource,
-            utmCampaign,
-            chiefComplaint,
-            JSON.stringify(stageHistory),
-            nowIso,
-            nowIso,
-          );
-        }
+        patientId = makeId("pat");
+        const stageHistory = [
+          {
+            stage: "scheduled",
+            at: nowIso,
+            note: phoneAlreadyExists
+              ? `Agendamento online · ${service.name} (telefone já consta na clínica; unificar após confirmar identidade)`
+              : `Agendamento online · ${service.name}`,
+          },
+        ];
+        db.prepare(`
+          INSERT INTO patients (
+            id, clinic_id, name, phone, email, cpf, birth_date, stage,
+            estimated_value_cents, source, utm_source, utm_campaign,
+            chief_complaint, stage_history_json, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, 'scheduled', ?, 'site', ?, ?, ?, ?, ?, ?)
+        `).run(
+          patientId,
+          clinic.id,
+          patientName,
+          patientPhoneRaw,
+          patientEmail,
+          safeBookingCpf,
+          patientBirthDate,
+          service.price_cents,
+          utmSource,
+          utmCampaign,
+          chiefComplaint,
+          JSON.stringify(stageHistory),
+          nowIso,
+          nowIso,
+        );
 
         const depositStatus = depositCents > 0 ? "pending" : "none";
         db.prepare(`
@@ -1399,6 +1369,15 @@ export function createPublicRouter(db) {
     db.exec("BEGIN");
     try {
       if (row.patient_id) {
+        const cpfDigits = cpf.replace(/\D/g, "");
+        const safeTriageCpf =
+          cpfDigits.length === 11 &&
+          db
+            .prepare("SELECT cpf FROM patients WHERE clinic_id = ? AND id != ? AND cpf != ''")
+            .all(row.clinic_id, row.patient_id)
+            .some((p) => String(p.cpf || "").replace(/\D/g, "") === cpfDigits)
+            ? ""
+            : cpf;
         db.prepare(`
           UPDATE patients
           SET chief_complaint = ?,
@@ -1415,8 +1394,8 @@ export function createPublicRouter(db) {
           somarTexto(row.patient_allergies, allergies),
           somarTexto(row.patient_medications, medications),
           bloodType,
-          cpf,
-          cpf,
+          safeTriageCpf,
+          safeTriageCpf,
           birthDate,
           birthDate,
           JSON.stringify(mergedTriage),

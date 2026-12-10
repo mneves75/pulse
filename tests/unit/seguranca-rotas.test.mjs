@@ -211,20 +211,42 @@ test("Segurança/agendamento público: quem sabe o telefone não lê nem troca a
   assert.equal(book.status, 201, JSON.stringify(book.json));
   assert.ok(!JSON.stringify(book.json).includes("site-falso"), "link não pode usar o Host do pedido");
   assert.ok(!origemPublica(db).includes("site-falso"));
-  const ficha = { ...db.prepare("SELECT name, cpf, email FROM patients WHERE id = ?").get(pac.id) };
-  assert.deepEqual(ficha, { name: "Maria Original", cpf: "111.111.111-11", email: "maria@real.test" });
-  // O link da triagem vai para quem agendou: nada da ficha antiga.
+  const ficha = { ...db.prepare("SELECT name, cpf, email, allergies, medications, blood_type FROM patients WHERE id = ?").get(pac.id) };
+  assert.deepEqual(ficha, {
+    name: "Maria Original",
+    cpf: "111.111.111-11",
+    email: "maria@real.test",
+    allergies: "Dipirona",
+    medications: "Losartana",
+    blood_type: "O+",
+  });
+  const bookApt = db.prepare("SELECT patient_id FROM appointments WHERE id = ?").get(book.json.appointment.id);
+  assert.notEqual(bookApt.patient_id, pac.id, "agendamento público não vincula ficha existente pelo telefone");
+  // Nem /confirm nem /triage vazam dados da ficha existente com o mesmo telefone.
+  const cfm = await httpJson(`/api/public/confirm/${book.json.appointment.confirmToken}`);
+  assert.equal(cfm.status, 200);
+  assert.ok(!JSON.stringify(cfm.json).includes("Maria Original"), "confirm não pode vazar nome de outra ficha");
   const tok = book.json.appointment.triageToken;
   const tri = await httpJson(`/api/public/triage/${tok}`);
   assert.equal(tri.status, 200);
   const dump = JSON.stringify(tri.json);
-  for (const segredo of ["Dipirona", "Losartana", "111.111.111-11", "Original", "O+"]) assert.ok(!dump.includes(segredo), `triagem vazou ${segredo}`);
-  // Formulário vazio não apaga; alergia nova soma; CPF e sangue não são trocados.
-  await httpJson(`/api/public/triage/${tok}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chiefComplaint: "Dor de cabeça", allergies: "", medications: "", cpf: "222.222.222-22", bloodType: "AB-", consentLgpd: true }) });
-  let depois = { ...db.prepare("SELECT allergies, medications, cpf, blood_type FROM patients WHERE id = ?").get(pac.id) };
-  assert.deepEqual(depois, { allergies: "Dipirona", medications: "Losartana", cpf: "111.111.111-11", blood_type: "O+" });
-  await httpJson(`/api/public/triage/${tok}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chiefComplaint: "Dor de cabeça", allergies: "Penicilina", medications: "nenhum", consentLgpd: true }) });
-  depois = db.prepare("SELECT allergies, medications FROM patients WHERE id = ?").get(pac.id);
-  assert.equal(depois.allergies, "Dipirona; Penicilina");
-  assert.equal(depois.medications, "Losartana");
+  for (const segredo of ["Dipirona", "Losartana", "111.111.111-11", "Maria", "Original", "O+"]) {
+    assert.ok(!dump.includes(segredo), `triagem vazou ${segredo}`);
+  }
+  // Formulário vazio não apaga; alergia nova soma apenas na ficha isolada da própria reserva.
+  await httpJson(`/api/public/triage/${tok}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ chiefComplaint: "Dor de cabeça", allergies: "Penicilina", medications: "Ibuprofeno", consentLgpd: true }),
+  });
+  await httpJson(`/api/public/triage/${tok}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ chiefComplaint: "Dor de cabeça", allergies: "Dipirona", medications: "", consentLgpd: true }),
+  });
+  const fichaOriginalDepois = { ...db.prepare("SELECT allergies, medications, cpf, blood_type FROM patients WHERE id = ?").get(pac.id) };
+  assert.deepEqual(fichaOriginalDepois, { allergies: "Dipirona", medications: "Losartana", cpf: "111.111.111-11", blood_type: "O+" });
+  const fichaReserva = db.prepare("SELECT allergies, medications FROM patients WHERE id = ?").get(bookApt.patient_id);
+  assert.equal(fichaReserva.allergies, "Penicilina; Dipirona");
+  assert.equal(fichaReserva.medications, "Ibuprofeno");
 });
