@@ -421,6 +421,21 @@ test("Fotos: logo, capa, galeria e foto do profissional pela gestão; cada um tr
   assert.equal((await httpJson("/api/admin/me/perfil", { headers: RH })).json.user.avatarUrl, mine.json.avatarUrl);
 });
 
+test("IA: todo modelo Claude sugerido usa o preço oficial dele", async () => {
+  const { MODELOS_SUGERIDOS, precoDoModelo } = await import("../../server/ia-custos.mjs");
+  // Tabela oficial de 2026-12-22, em dólar por milhão de tokens (entrada, saída).
+  const oficial = {
+    "claude-haiku-5-5": [0.1, 0.5],
+    "claude-sonnet-5-5": [2, 10],
+    "claude-opus-5-6": [4, 20],
+    "claude-fable-5-2": [8, 40],
+  };
+  assert.deepEqual(MODELOS_SUGERIDOS.anthropic, Object.keys(oficial));
+  for (const [modelo, [entrada, saida]] of Object.entries(oficial)) {
+    assert.deepEqual(precoDoModelo(modelo), { in: entrada, out: saida, fonte: "oficial" }, modelo);
+  }
+});
+
 test("IA: grava tokens e custo, respeita o teto do mês e o modelo de cada uso; recepção não usa o assistente", async () => {
   const { createAiService } = await import("../../server/ai.mjs");
   const clinicId = db.prepare("SELECT id FROM clinics ORDER BY created_at LIMIT 1").get().id;
