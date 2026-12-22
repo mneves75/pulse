@@ -8,9 +8,9 @@ import crypto from "node:crypto";
 
 export const PRECOS_PADRAO = [
   // [regex do modelo, entrada, saída, conferido na tabela oficial?]
-  [/fable-5-2|mythos-5-2/, 8, 40, true],
+  [/fable-5[-.]2|mythos-5[-.]2/, 8, 40, true],
   [/fable|mythos/, 10, 50, true],
-  [/opus-5-[56]/, 4, 20, true],
+  [/opus-5[-.][56]/, 4, 20, true],
   [/opus/, 5, 25, true],
   [/sonnet-5/, 2, 10, true],
   [/sonnet/, 3, 15, true],

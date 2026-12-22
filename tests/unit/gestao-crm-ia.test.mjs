@@ -433,6 +433,9 @@ test("IA: todo modelo Claude sugerido usa o preço oficial dele", async () => {
   assert.deepEqual(MODELOS_SUGERIDOS.anthropic, Object.keys(oficial));
   for (const [modelo, [entrada, saida]] of Object.entries(oficial)) {
     assert.deepEqual(precoDoModelo(modelo), { in: entrada, out: saida, fonte: "oficial" }, modelo);
+    // O OpenRouter escreve a versão com ponto.
+    const noOpenRouter = `anthropic/${modelo.replace(/-(\d)$/, ".$1")}`;
+    assert.deepEqual(precoDoModelo(noOpenRouter), { in: entrada, out: saida, fonte: "oficial" }, noOpenRouter);
   }
 });
 
